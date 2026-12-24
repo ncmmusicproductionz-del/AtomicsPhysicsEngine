@@ -884,6 +884,11 @@ struct Game {
   // charts.inc
   void closeWindow();
 
+  // a crater too wide for the window: where on the globe, and its radius (m; 0: there is none)
+  planet::D3 leanTo;
+  float leanR = 0;
+  void leanCells(planet::D3 n, const int* c, int* lean);
+
   // moving.inc
   void planetMove(float dt, float f, float r, float sp);
   void planetGround(float dt, bool low);

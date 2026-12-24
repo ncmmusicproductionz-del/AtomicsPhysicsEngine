@@ -586,6 +586,8 @@ void Game::use(int P, bool press, float dt) {
         p.y = groundAt(p.x, p.z);
       }
       meteor(p, 36, 0.35f, 0, { -flat.x * 4, 70, -flat.z * 4 });
+      leanTo = W.chart.dir(p.x, p.z);
+      leanR = 1.15f * std::pow(36.f, 0.6f);  // BLAST_R in common.glsl
       tell("Incoming", 2);
       break;
     case AIRSTRIKE:

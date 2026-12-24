@@ -118,6 +118,7 @@ void Game::goTo(int b) {  // the numbers of that body; the caller says where you
   planet::toBody(b);
   W.fallsAt = { 9, 9, 9 };
   W.datum = 0;
+  leanR = 0;
   W.chart = planet::Chart::of({ 0, 1, 0 });
   tooled = false;
   hadFrame = hadWorld = false;

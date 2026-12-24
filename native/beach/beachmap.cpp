@@ -344,7 +344,8 @@ bool enter(HWND engineWindow, const std::wstring& docsDir, bool test, bool chang
       if (!test)
         g->beach.cells = dx12::on ? 768 : Settings::cellsFor(set_[Settings::AREA]); /* the other shaders are made for 768 */
       else if (wcsstr(GetCommandLineW(), L" tour") &&
-               (!wcsstr(GetCommandLineW(), L" draft") || wcsstr(GetCommandLineW(), L" wide")))
+                   (!wcsstr(GetCommandLineW(), L" draft") || wcsstr(GetCommandLineW(), L" wide")) ||
+               wcsstr(GetCommandLineW(), L" powers") && wcsstr(GetCommandLineW(), L" wide"))
         g->beach.cells = 1536; /* the widest piece of ground there is */
       fit();
       g->beach.waiting = loading;

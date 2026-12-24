@@ -49,6 +49,27 @@ void Game::closeWindow() {
   W.save();
 }
 
+// Only ground inside the window can be dug. A crater that would reach over its edge draws the window towards itself for as long
+// as you are near, so that all of it is dug and seen. n: where you are, c: the same in cells, lean: how many cells the window
+// goes to that side. Some metres of ground always stay behind you
+void Game::leanCells(planet::D3 n, const int* c, int* lean) {
+  lean[0] = lean[1] = 0;
+  if (leanR <= 0) return;
+  const planet::D3 q = leanTo - n;
+  if (std::sqrt(planet::dot(q, q)) * planet::R > 40) {
+    leanR = 0;
+    return;
+  }
+  double at[2];
+  W.chart.at(leanTo, at[0], at[1]);
+  // with most of the rim it pushes up, and the window may lag by a step
+  const int half = beach.N / 2, reach = int(1.35f * leanR / 0.05f) + 64, most = half - 160;
+  for (int i = 0; i < 2; i++) {
+    const int d = (int)std::floor(at[i] / 0.05) - c[i];
+    lean[i] = std::clamp(std::max(0, d + reach - half) + std::min(0, d - reach + half), -most, most);
+  }
+}
+
 // before every frame: which chart, how high its zero is, and where the window lies
 void Game::planetFrame() {
   planet::above = eye.y + W.datum - 1.0;
@@ -138,11 +159,14 @@ void Game::planetFrame() {
   bubbled = bubble;
   if (on) {
     const int c[2] = { (int)std::floor(eye.x / 0.05f), (int)std::floor(eye.z / 0.05f) };
+    int lean[2];
+    leanCells(n, c, lean);
     for (int i = 0; i < 2; i++) {
-      if (open) p.win[i] = (int)std::floor((c[i] - beach.N / 2) / 8.0) * 8;
+      if (open) p.win[i] = (int)std::floor((c[i] + lean[i] - beach.N / 2) / 8.0) * 8;
       else {
-        const int o = c[i] - p.win[i] - 384;
-        if (std::abs(o) > 72) p.win[i] += o / 64 * 64;
+        const int o = c[i] + lean[i] - p.win[i] - beach.N / 2;
+        // leaning over goes one step a frame, so that no frame has much to do
+        if (std::abs(o) > 72) p.win[i] += (leanR > 0 ? std::clamp(o / 64, -1, 1) : o / 64) * 64;
       }
     }
     p.win[2] = 1;

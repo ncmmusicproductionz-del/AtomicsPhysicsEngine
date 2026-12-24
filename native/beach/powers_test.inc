@@ -58,7 +58,8 @@ std::string testPowers(void (*pump)(), const wchar_t* only) {
   auto ground = [&](Vec3 p) {
     const auto S = ctx.read(G.beach.S[G.beach.s]);
     const int x = (int)std::floor(p.x / 0.05f), z = (int)std::floor(p.z / 0.05f);
-    return S[size_t(((z % 768) + 768) % 768 * 768 + ((x % 768) + 768) % 768) * 4];
+    const int N = G.beach.N;
+    return S[size_t(((z % N) + N) % N * N + ((x % N) + N) % N) * 4];
   };
   auto water = [&] {
     const auto U = ctx.read(G.beach.U[G.beach.u]);
@@ -504,6 +505,91 @@ std::string testPowers(void (*pump)(), const wchar_t* only) {
     run(400);
     G.startPlanet();
     run(100);
+  }
+  // open, fairly level land near the start, `skip` metres along from the first that is found
+  auto meadow = [&](double skip) {
+    planet::D3 cx, cz;
+    planet::Chart::of(start).axes(start, cx, cz);
+    for (int r = 4; r < 700; r++)
+      for (int i = 0; i < 8 * r; i++) {
+        const double a = 2 * planet::PI * i / (8 * r);
+        const planet::D3 n = planet::unit(start + (cx * std::cos(a) + cz * std::sin(a)) * (r * 30 / planet::R));
+        const double y = planet::height(n, true);
+        if (y > 10 && y < 45 && planet::grade(n) < 0.12 && planet::Wood::density(n, y) < 0.02)
+          return planet::unit(n + cx * (skip / planet::R));
+      }
+    return start;
+  };
+  // how much of a nuke's crater is really dug: a ring at 0.7 of its radius, looked at in 72 places
+  if (want(L"crater")) {
+    const float R = 1.15f * std::pow(36.f, 0.6f);
+    for (int k = 0; k < 4; k++) {
+      G.placeOn(meadow(70.0 * k), sea, 1.7);
+      G.yaw = k * 1.5708f;
+      G.pitch = -0.1f;
+      run(160);
+      use(P::NUKE);
+      Vec3 at{};
+      for (int i = 0; i < 200 && at.x == 0; i++) {
+        run(1);
+        if (G.beach.pg.knock[3] > G.beach.simTime - 0.1) at = { G.beach.pg.knock[0], G.beach.pg.knock[1], G.beach.pg.knock[2] };
+      }
+      run(400);
+      const auto S = ctx.read(G.beach.S[G.beach.s]), M = ctx.read(G.beach.M[G.beach.s]);
+      const int N = G.beach.N;
+      const int32_t* w = G.beach.pg.win;
+      int dug = 0, inside = 0;
+      for (int i = 0; i < 72; i++) {
+        const float a = i * 0.0872665f;
+        const int x = (int)std::floor((at.x + 0.7f * R * std::cos(a)) / 0.05f),
+                  z = (int)std::floor((at.z + 0.7f * R * std::sin(a)) / 0.05f);
+        if (x < w[0] || x >= w[0] + N || z < w[1] || z >= w[1] + N) continue;
+        inside++;
+        const size_t c = size_t(((z % N) + N) % N * N + ((x % N) + N) % N) * 4;
+        dug += S[c] < M[c + 3] - 0.3f;
+      }
+      snprintf(b, sizeof b, "  looking %3d degrees: the nuke fell %.1f m away, %d of 72 places simulated, %d dug\n", k * 90,
+               std::hypot(at.x - G.eye.x, at.z - G.eye.z), inside, dug);
+      log += b;
+      say("a nuke digs its whole crater", dug >= 68);
+      pic(L"o" + std::to_wstring(k) + L"_crater");
+    }
+  }
+  // the same as a film: from above, then once round the crater. Only when asked for by name; needs ffmpeg
+  if (only && wcsstr(only, L"film")) {
+    set_.v[Settings::RECSIZE] = 1;
+    set_.v[Settings::RECRATE] = 2;
+    G.placeOn(meadow(0), sea, 9);
+    G.fly = true;
+    G.pitch = -0.42f;
+    run(200);
+    const Vec3 from = G.eye;
+    record(true);
+    if (!filmer.on) return log + "  " + filmer.said() + "\n";
+    Vec3 at{};
+    for (int i = 0; i < 1440; i++) {
+      pump();
+      if (i == 40 || i == 41) {
+        G.power = P::NUKE;
+        in.key['Y'] = i == 40;
+        G.using_ = false;
+      }
+      G.control(1 / 60.f);
+      if (at.x == 0 && G.beach.pg.knock[3] > G.beach.simTime - 0.1)
+        at = { G.beach.pg.knock[0], G.beach.pg.knock[1], G.beach.pg.knock[2] };
+      if (i > 420 && at.x != 0) {  // round it, always the same distance away
+        const float t = (i - 420) / 1020.f, d = std::hypot(from.x - at.x, from.z - at.z),
+                    a = std::atan2(from.z - at.z, from.x - at.x) + 6.2832f * t * t * (3 - 2 * t);
+        G.eye = { at.x + d * std::cos(a), from.y, at.z + d * std::sin(a) };
+        G.vel = {};
+        G.lookAt(G.eye, at);
+      }
+      filmFrame();
+    }
+    record(false);
+    filmer.close();
+    run(5);
+    log += "  " + filmer.said() + "\n";
   }
   if (want(L"menu")) {
     G.startPlanet();
