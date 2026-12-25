@@ -92,6 +92,15 @@ struct Beach {
   static constexpr int THINGS = 640;
   static constexpr int CAVEX = 192, CAVEY = 96, CAVEZ = 192;  // cells of 25 cm
   vk::Buffer GEAR[FRAMES], CAVE, caveStage[FRAMES];
+  // the sandbox tunnels (tunnel.inc): the mesh of the current chart (three vec4 per vertex), its staging copy, and the
+  // bit mask of portal cells (one bit per heightfield cell, in ring() order)
+  static constexpr uint32_t TUNNEL_VERTS = 32768;
+  static constexpr VkDeviceSize TUNNEL_BYTES = (VkDeviceSize)TUNNEL_VERTS * 3 * 16;
+  vk::Buffer TUN, TUNstage, PORTAL, PORTALstage;
+  VkPipeline tunnelDraw = nullptr;
+  uint32_t tunnelVerts = 0;      // uploaded triangle-list vertices
+  uint32_t tunnelDrawCount = 0;  // vertices to draw this frame (0 when no tunnel node is within 80 m)
+  uint32_t tunnelRevision = 0, tunnelCopied = ~0u;  // staged tunnel data changes
   VkPipeline gearDraw[5] = {}, caveDraw = nullptr;  // gearDraw: one for every family of formulas (gear_family.glsl)
   bool indoors = false;  // you are in a house: its walls are drawn before the plants, which they hide
   uint32_t things = 0, thingsHeld = 0, families = 0;  // in GEAR; the first ones are in your hands
@@ -391,7 +400,7 @@ private:
   // every buffer that only the card sees, but the trees round you and the letters, which are copied in
   std::vector<const vk::Buffer*> gpuOnly() const {
     std::vector<const vk::Buffer*> all = { &DS, &DW,  &sky, &ETCH, &RMAP, &BSH, &SHD, &GRS, &FIR, &TDEP, &MT,   &MB, &DEP,
-                                           &PT, &CNT, &BIN, &TILE, &SKC,  &CLD, &FX,  &RK,  &DRW, &TSH,  &INST, &TDR };
+                                           &PT, &CNT, &BIN, &TILE, &SKC,  &CLD, &FX,  &RK,  &DRW, &TSH,  &INST, &TDR, &TUN, &PORTAL };
     for (int i = 0; i < 2; i++) all.insert(all.end(), { &U[i], &S[i], &M[i], &F[i], &B[i], &TP[i] });
     for (int i = 0; i < FRAMES; i++) all.insert(all.end(), { &Bv[i], &MTv[i], &MBv[i], &BSHv[i] });
     return all;
@@ -494,6 +503,11 @@ inline void Beach::makeBuffers(vk::Context& c) {
     BSHv[i] = c.buffer(BSH.size, true);
   }
   globalsFlush = c.buffer(sizeof(Globals), false);
+  TUN = c.buffer(TUNNEL_BYTES, true);
+  TUNstage = c.buffer(TUNNEL_BYTES, false);
+  const VkDeviceSize portalBytes = (((VkDeviceSize)N * W + 31) / 32) * 4;
+  PORTAL = c.buffer(portalBytes, true);
+  PORTALstage = c.buffer(portalBytes, false);
   if (planet::wild) makeSurvival();
   for (auto& x : UIV) x = c.buffer(UIMAX * 32 + Crafting::ASK, false);
 }
@@ -573,6 +587,7 @@ inline void Beach::makePipelines(vk::Context& c) {
   draw(LATER, "gear_metal", gearDraw[2], spv::gear_metal_vert, spv::gear_metal_frag, { .writeDepth = true });
   draw(LATER, "gear_beast", gearDraw[3], spv::gear_beast_vert, spv::gear_beast_frag, { .writeDepth = true });
   draw(LATER, "cave", caveDraw, spv::sky_vert, spv::cave_frag, { .writeDepth = true });
+  draw(LATER, "tunnel", tunnelDraw, spv::tunnel_vert, spv::tunnel_frag, { .writeDepth = true });
   detailed("bodydraw", bodyDraw[0], spv::body_vert, spv::body_frag, { .writeDepth = true });
   draw(LATER, "dive", diveDraw, spv::sky_vert, spv::dive_frag, {});
   const std::pair<const char*, vk::Code> CRAFT[6] = { { "board", spv::board_comp }, { "icon_metal", spv::icon_metal_comp },

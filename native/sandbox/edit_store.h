@@ -16,6 +16,7 @@ namespace sandbox {
 
 constexpr double LookupStep = 0.25;  // metres; hash key quantum only, never stored in a record
 constexpr double DuplicateTolerance = 0.02;  // metres; records closer than this are duplicates
+constexpr double TunnelDuplicateTolerance = 0.001;  // metres; tunnel nodes can sit one small dig step apart
 
 enum class EditKind : uint8_t { Removed = 0, Deposited = 1 };
 
@@ -51,13 +52,32 @@ struct LogRecord {
   uint32_t revision = 0;
 };
 
+enum class ExcavationKind : uint8_t { Shaft = 0, Tunnel = 1 };
+
 // One planet-anchored excavation node: a unit direction plus depth below the surface and a radius, all in full
 // double precision. Underground shafts can be queried with these records without changing the surface heightfield.
+// Tunnel nodes (kind == Tunnel) are the centreline nodes of a horizontal drift: height is the centreline height over
+// sea in full double precision and depth is derived below the local surface. collapse is the ceiling height that
+// cave-ins have opened above the bore.
 struct ExcavationRecord {
   uint64_t id = 0;
   uint8_t body = 0;
   double nx = 0, ny = 0, nz = 0;
   double depth = 0;   // metres below the local surface
+  double radius = 0;  // metres
+  uint32_t revision = 0;
+  double height = 0;    // metres over sea: tunnel node centreline height (double planet anchor)
+  double collapse = 0;  // metres the tunnel roof has fallen open above the bore (cave-ins)
+  uint8_t kind = 0;     // ExcavationKind; Shaft keeps the heightfield behaviour
+  uint8_t ore = 0;      // OreType found at the tunnel node (0 = none)
+};
+
+// One lightweight support beam (timber set) with planet-anchored double endpoints and a radius. Wide tunnel nodes
+// (radius > 1.25 m) need a beam segment within 2.0 m unless thick intact rock holds the roof.
+struct SupportBeam {
+  uint64_t id = 0;
+  uint8_t body = 0;
+  PlanetAnchor a, b;
   double radius = 0;  // metres
   uint32_t revision = 0;
 };
@@ -99,7 +119,12 @@ class EditStore {
   // surface. Only Removed bulk records of the same body count. Returns 0 when there are none.
   double removedDepthNear(const WorldAdapter& world, const PlanetAnchor& anchor, double radius) const;
   bool removeBulk(uint64_t id);
+  // All bulk records of the world's body, sorted by id (for saving).
+  std::vector<BulkEdit> bulkRecords(const WorldAdapter& world) const;
   std::size_t bulkCount() const { return bulkCount_; }
+  // Revision of the whole store: increases on every add, change or remove of any record. The tunnel bridge uses it
+  // to skip per-frame scans, and a tunnel group is rebuilt only when a node revision in that group changed.
+  uint32_t revision() const { return revision_; }
 
   // Adds a log record. Returns false (and changes nothing) if endpoints or sizes are not valid, or if another log of
   // the same body has a middle within DuplicateTolerance of this log's middle. On success, log.id and log.revision
@@ -109,6 +134,8 @@ class EditStore {
   const LogRecord* findLogNear(const WorldAdapter& world, const PlanetAnchor& anchor,
                                double tolerance = DuplicateTolerance) const;
   bool removeLog(uint64_t id);
+  // All log records of the world's body, sorted by id (for saving).
+  std::vector<LogRecord> logRecords(const WorldAdapter& world) const;
   std::size_t logCount() const { return logCount_; }
 
   // Adds an excavation node. Returns false (and changes nothing) if the direction is zero, depth or radius is not
@@ -118,16 +145,42 @@ class EditStore {
   const ExcavationRecord* findExcavationNear(const WorldAdapter& world, const ExcavationRecord& probe,
                                              double tolerance = DuplicateTolerance) const;
   bool removeExcavation(uint64_t id);
+  // All excavation records (shafts and tunnel nodes) of the world's body, sorted by id (for saving).
+  std::vector<ExcavationRecord> excavationRecords(const WorldAdapter& world) const;
   std::size_t excavationCount() const { return excavationCount_; }
+
+  // Tunnel nodes: ExcavationRecords with kind == Tunnel. height is metres over sea (double) and depth is derived below
+  // the local surface. addTunnelNode returns false (and changes nothing) if direction or height is not finite, radius
+  // is not positive, collapse is negative, or another tunnel node of the same body lies within
+  // TunnelDuplicateTolerance of the full 3D anchor (surface distance plus height difference). On success node.id,
+  // node.revision and node.depth are set. findExcavationNear only matches Shaft nodes.
+  bool addTunnelNode(const WorldAdapter& world, ExcavationRecord& node);
+  const ExcavationRecord* findTunnelNodeNear(const WorldAdapter& world, const PlanetAnchor& anchor,
+                                             double tolerance = TunnelDuplicateTolerance) const;
+  const ExcavationRecord* findTunnelNodeById(uint64_t id) const;
+  bool updateTunnelNode(uint64_t id, double radius, double collapse);
+  std::vector<ExcavationRecord> tunnelNodes(const WorldAdapter& world) const;
+
+  // Support beams: planet-anchored double endpoints and a radius. addSupportBeam returns false (and changes nothing)
+  // if an endpoint is not finite, both endpoints are equal, radius is not positive, or another beam of the same body
+  // has a middle within DuplicateTolerance. On success beam.id and beam.revision are set.
+  bool addSupportBeam(const WorldAdapter& world, SupportBeam& beam);
+  double distanceToSupportBeam(const WorldAdapter& world, const SupportBeam& beam, const PlanetAnchor& anchor) const;
+  const SupportBeam* findSupportBeamNear(const WorldAdapter& world, const PlanetAnchor& anchor,
+                                         double tolerance = DuplicateTolerance) const;
+  bool removeSupportBeam(uint64_t id);
+  std::size_t supportBeamCount() const { return supportCount_; }
+  std::vector<SupportBeam> supportBeams(const WorldAdapter& world) const;
 
  private:
   std::unordered_map<LookupKey, std::vector<BulkEdit>, LookupKeyHash> bulk_;
   std::unordered_map<LookupKey, std::vector<LogRecord>, LookupKeyHash> logs_;
   std::unordered_map<LookupKey, std::vector<ExcavationRecord>, LookupKeyHash> excavations_;
-  std::unordered_map<uint64_t, LookupKey> bulkKeyOf_, logKeyOf_, excavationKeyOf_;
+  std::unordered_map<LookupKey, std::vector<SupportBeam>, LookupKeyHash> supports_;
+  std::unordered_map<uint64_t, LookupKey> bulkKeyOf_, logKeyOf_, excavationKeyOf_, supportKeyOf_;
   uint64_t nextId_ = 0;
   uint32_t revision_ = 0;
-  std::size_t bulkCount_ = 0, logCount_ = 0, excavationCount_ = 0;
+  std::size_t bulkCount_ = 0, logCount_ = 0, excavationCount_ = 0, supportCount_ = 0;
 };
 
 }  // namespace sandbox

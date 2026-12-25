@@ -1,6 +1,8 @@
 // What the program tells every shader about a frame.
 #pragma once
 
+#include <cstddef>
+
 struct Vec3 {
   float x = 0, y = 0, z = 0;
 };
@@ -59,6 +61,12 @@ struct Globals {
   VkDeviceAddress GRS, FIR;  // grass, fire
   float boom[4], lens[4];  // light of a blast, depth of field
   VkDeviceAddress GEAR, CAVE;  // things of the survival game, the cave you are in
+  VkDeviceAddress TUNV, PORTAL;  // tunnel mesh (three vec4 per vertex) and portal-cell bit mask
+  float tunnelLamp[4];           // local player light: local x, y, z and strength
 };
 
-static_assert(sizeof(Globals) == 2544);
+static_assert(sizeof(Globals) == 2576);
+static_assert(offsetof(Globals, TUNV) == offsetof(Globals, CAVE) + sizeof(VkDeviceAddress));
+static_assert(offsetof(Globals, PORTAL) == offsetof(Globals, TUNV) + sizeof(VkDeviceAddress));
+static_assert(offsetof(Globals, tunnelLamp) == offsetof(Globals, PORTAL) + sizeof(VkDeviceAddress));
+static_assert(offsetof(Globals, tunnelLamp) + sizeof(Globals::tunnelLamp) == sizeof(Globals));

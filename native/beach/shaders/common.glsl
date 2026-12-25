@@ -174,6 +174,11 @@ layout(buffer_reference, scalar) buffer Globals {
   // the survival game: things near you, and the cave you are in
   Gear GEAR;
   U1 CAVE;
+  // the sandbox tunnels: the mesh of the current chart (three vec4 per vertex: place, normal, colour), the bit mask of
+  // portal cells (one bit per heightfield cell, in ring() order), and the local player light (x, y, z, strength)
+  V4 TUNV;
+  U1 PORTAL;
+  vec4 tunnelLamp;
 };
 
 layout(push_constant, scalar) uniform PC {
@@ -233,6 +238,14 @@ bool insidePatch(vec2 p, float guard) {
 bool inWin(vec2 p) { return insidePatch(p, 0.0); }  // is there a simulated cell here?
 
 bool inWinBy(vec2 p, float lo, float hi) { return insidePatch(p, max(lo, hi)); }
+
+// Is this chart position in a tunnel-mouth portal cell? The mask is all zero outside tunnel mouths, so every other
+// cell takes the same path as before.
+bool portalAt(vec2 p) {
+  if (!inWin(p)) return false;
+  int r = ring(ivec2(floor(p / DX)));
+  return ((pc.g.PORTAL.d[r >> 5] >> (r & 31)) & 1u) != 0u;
+}
 
 // metres to the edge of the window
 float edgeOf(vec2 p) {

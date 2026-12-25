@@ -45,12 +45,12 @@ set REAL=
 if exist sound\real.pack set REAL=/dREAL_SOUNDS
 rc /nologo %REAL% /fo obj\menu.res menu\menu.rc || exit /b 1
 rem The headless sandbox module: pure C++ (no Vulkan or window dependency), used by the bridge in beach\sandbox.inc
-for %%F in (sandbox\adapter.cpp sandbox\edit_store.cpp sandbox\geology.cpp sandbox\interaction.cpp sandbox\inventory.cpp sandbox\raycast.cpp sandbox\recipes.cpp) do (
+for %%F in (sandbox\adapter.cpp sandbox\edit_store.cpp sandbox\geology.cpp sandbox\interaction.cpp sandbox\inventory.cpp sandbox\prospect.cpp sandbox\raycast.cpp sandbox\recipes.cpp sandbox\sandbox_file.cpp sandbox\tunnel.cpp sandbox\tunnel_mesh.cpp) do (
   cl /nologo /c /O2 /std:c++20 /EHsc /W3 /fp:fast /DNDEBUG /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /I sandbox /Foobj\ "%%F" || exit /b 1
 )
 cl /nologo /O2 /Oi /GL /arch:AVX /fp:fast /std:c++17 /EHsc /MP /W3 /wd4244 /wd4267 /wd4305 /wd4996 /DNDEBUG /Foobj\ ^
    src\main.cpp src\glload.cpp obj\beachmap.obj obj\dx12.obj obj\gl.obj obj\menu.res ^
-   obj\adapter.obj obj\edit_store.obj obj\geology.obj obj\interaction.obj obj\inventory.obj obj\raycast.obj obj\recipes.obj ^
+   obj\adapter.obj obj\edit_store.obj obj\geology.obj obj\interaction.obj obj\inventory.obj obj\prospect.obj obj\raycast.obj obj\recipes.obj obj\sandbox_file.obj obj\tunnel.obj obj\tunnel_mesh.obj ^
    /Fe:bin\AtomicsVoxelEngine.exe /link /LTCG /SUBSYSTEM:WINDOWS /LIBPATH:"%VULKAN_SDK%\Lib" /LIBPATH:dlss /DELAYLOAD:vulkan-1.dll winmm.lib nvsdk_ngx_s.lib advapi32.lib user32.lib shell32.lib ole32.lib ^
    d3d12.lib dxgi.lib d3dcompiler.lib delayimp.lib /DELAYLOAD:d3d12.dll /DELAYLOAD:dxgi.dll /DELAYLOAD:D3DCOMPILER_47.dll
 if errorlevel 1 exit /b 1

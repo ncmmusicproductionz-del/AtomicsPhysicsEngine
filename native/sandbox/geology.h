@@ -67,6 +67,9 @@ double distanceToDisc(const WorldAdapter& world, const D3& n, double depth, cons
 // Bulk ground material that matches a rock type.
 Material materialForRock(RockType rock);
 
+// Bulk shard material that matches an ore type (None gives Material::None).
+Material materialForOre(OreType ore);
+
 // Depth in metres below untouched ground at an anchor. It is the larger of the height drop from untouched ground
 // and the deepest removed ground record in the column within holeRadius metres, so repeated digs at one spot keep
 // going deeper even when the hit anchor does not move.

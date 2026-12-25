@@ -18,6 +18,12 @@ inline void Beach::record(VkCommandBuffer v, Globals g, double dt) {
   vk->stamp(c);
   vk::barrier(c);
   loadOnce(c);
+  if (tunnelRevision != tunnelCopied) {
+    vk::copy(c, TUNstage, TUN);
+    vk::copy(c, PORTALstage, PORTAL);
+    vk::barrier(c, { vk::TRANSFER, vk::COPY_WRITE }, { vk::ALL_STAGES, vk::SHADER_READ });
+    tunnelCopied = tunnelRevision;
+  }
   if (now.newWood) copyWood(c, now, WOOD);
   moveWindow(c, now);
   watchSky(c, now);
@@ -220,6 +226,8 @@ inline void Beach::setAddresses(Globals& g) const {
   g.FONT = FONT.at;
   g.GEAR = GEAR[slot()].at;
   g.CAVE = CAVE.at;
+  g.TUNV = TUN.at;
+  g.PORTAL = PORTAL.at;
 }
 
 // ---- the simulation
@@ -559,6 +567,11 @@ inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
   }
   stamp();
 
+  if (tunnelDrawCount && tunnelDraw != nullptr) {
+    vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, tunnelDraw);
+    constants(c, push(0));
+    vkCmdDraw(c, tunnelDrawCount, 1, 0, 0);
+  }
   vk->passed(c);
   vk->passing(c, "drawing the sky");
   use(skyDraw);

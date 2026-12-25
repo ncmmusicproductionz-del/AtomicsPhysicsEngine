@@ -55,8 +55,12 @@
 #include "../sandbox/geology.h"
 #include "../sandbox/interaction.h"
 #include "../sandbox/inventory.h"
+#include "../sandbox/prospect.h"
 #include "../sandbox/raycast.h"
 #include "../sandbox/recipes.h"
+#include "../sandbox/sandbox_file.h"
+#include "../sandbox/tunnel.h"
+#include "../sandbox/tunnel_mesh.h"
 #include "sandbox_sink.h"
 
 namespace beachgame {
@@ -103,6 +107,7 @@ namespace beachgame {
 #include "survival_craft.inc"
 #include "charts.inc"
 #include "sandbox.inc"
+#include "tunnel.inc"
 #include "frame.inc"
 
 // the one being played, and the one there is: it stays while the start menu is shown
@@ -397,6 +402,7 @@ void leave() {
   game->beach.flush();
   game->W.save();
   game->saveSurvival();
+  game->sandboxSave();
   game->sound.stop();
   vkDeviceWaitIdle(ctx.dev);
   ShowWindow(hwnd, SW_HIDE);

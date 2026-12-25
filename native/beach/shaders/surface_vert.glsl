@@ -23,6 +23,10 @@ void main() {
 #endif
   vec3 v = placeAt(p, y) - pc.g.cam;
   vP = p;
+  if (pc.k == 0u && r < 2.0 && portalAt(p)) {  // a tunnel mouth: the surface collapses here and leaves the entrance open
+    gl_Position = vec4(0.0);
+    return;
+  }
   // reversed depth, no far plane
   gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, 0.015, dot(v, pc.g.fwd)));
 }

@@ -108,6 +108,7 @@ void Game::panels() {
     ui.text(13, 18.f + ui.lineH + 8, t, 0.9f, 0.96f, 1.0f);
   }
   if (!editing && inSpace) marker(W, H);
+  if (sandboxOn && sandboxReady && !surv && !editing) sandboxHudWords(W, H);
   if (surv && !editing) {
     survivalWords(W, H);
     if (!in.look && !testing) {

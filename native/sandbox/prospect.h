@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include "geology.h"
 
@@ -36,5 +37,15 @@ DensityResult densitySearch(const WorldAdapter& world, const D3& n);
 bool nodeSearch(const WorldAdapter& world, const D3& n, double depth, double searchRadiusMeters, NodeReadings& out);
 
 const char* readingName(ReadingTier tier);
+
+// Runs one live prospect at direction n: regional density at n and node readings at (n, depth) within
+// searchRadiusMeters (6..12 m). Returns false and leaves density and node unchanged when the radius is outside the
+// allowed range or is not finite. On success density and node hold the new readings.
+bool prospectAt(const WorldAdapter& world, const D3& n, double depth, double searchRadiusMeters, DensityResult& density,
+                NodeReadings& node);
+
+// Short HUD texts: densityText gives "Cu 12% Sn 3% Fe 0%" and nodeText gives "Cu large Sn none Fe none".
+std::string densityText(const DensityResult& density);
+std::string nodeText(const NodeReadings& readings);
 
 }  // namespace sandbox

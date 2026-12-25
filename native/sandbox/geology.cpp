@@ -248,6 +248,15 @@ Material materialForRock(RockType rock) {
   }
 }
 
+Material materialForOre(OreType ore) {
+  switch (ore) {
+    case OreType::Copper: return Material::CopperOre;
+    case OreType::Tin: return Material::TinOre;
+    case OreType::Iron: return Material::IronOre;
+    default: return Material::None;
+  }
+}
+
 double dugDepthAt(const WorldAdapter& world, const EditStore& store, const PlanetAnchor& anchor, double holeRadius) {
   if (!std::isfinite(holeRadius) || !(holeRadius > 0.0)) holeRadius = DigRadius;
   double depth = 0.0;

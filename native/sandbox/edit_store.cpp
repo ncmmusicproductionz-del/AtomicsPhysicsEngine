@@ -47,6 +47,11 @@ bool finiteDirectionDepth(double nx, double ny, double nz, double depth) {
          (nx * nx + ny * ny + nz * nz) > 1e-12 && depth >= 0.0;
 }
 
+bool finiteDirection(double nx, double ny, double nz) {
+  return std::isfinite(nx) && std::isfinite(ny) && std::isfinite(nz) &&
+         (nx * nx + ny * ny + nz * nz) > 1e-12;
+}
+
 PlanetAnchor excavationAnchor(const ExcavationRecord& e) { return PlanetAnchor{ e.nx, e.ny, e.nz, 0.0 }; }
 
 double excavationDistance(const WorldAdapter& world, const ExcavationRecord& a, const ExcavationRecord& b) {
@@ -241,7 +246,21 @@ bool EditStore::removeBulk(uint64_t id) {
   if (v.empty()) bulk_.erase(bucket);
   bulkKeyOf_.erase(k);
   bulkCount_--;
+  ++revision_;
   return true;
+}
+
+std::vector<BulkEdit> EditStore::bulkRecords(const WorldAdapter& world) const {
+  std::vector<BulkEdit> out;
+  const uint8_t body = static_cast<uint8_t>(world.body());
+  for (const auto& [key, bucket] : bulk_) {
+    (void)key;
+    for (const BulkEdit& r : bucket) {
+      if (r.body == body) out.push_back(r);
+    }
+  }
+  std::sort(out.begin(), out.end(), [](const BulkEdit& a, const BulkEdit& b) { return a.id < b.id; });
+  return out;
 }
 
 bool EditStore::addLog(const WorldAdapter& world, LogRecord& log) {
@@ -258,6 +277,19 @@ bool EditStore::addLog(const WorldAdapter& world, LogRecord& log) {
   logKeyOf_[log.id] = k;
   logCount_++;
   return true;
+}
+
+std::vector<LogRecord> EditStore::logRecords(const WorldAdapter& world) const {
+  std::vector<LogRecord> out;
+  const uint8_t body = static_cast<uint8_t>(world.body());
+  for (const auto& [key, bucket] : logs_) {
+    (void)key;
+    for (const LogRecord& r : bucket) {
+      if (r.body == body) out.push_back(r);
+    }
+  }
+  std::sort(out.begin(), out.end(), [](const LogRecord& a, const LogRecord& b) { return a.id < b.id; });
+  return out;
 }
 
 double EditStore::distanceToLog(const WorldAdapter& world, const LogRecord& log, const PlanetAnchor& anchor) const {
@@ -302,6 +334,7 @@ bool EditStore::removeLog(uint64_t id) {
   if (v.empty()) logs_.erase(bucket);
   logKeyOf_.erase(k);
   logCount_--;
+  ++revision_;
   return true;
 }
 
@@ -310,6 +343,9 @@ bool EditStore::addExcavation(const WorldAdapter& world, ExcavationRecord& node)
       !(node.radius > 0.0)) {
     return false;
   }
+  node.kind = static_cast<uint8_t>(ExcavationKind::Shaft);
+  node.height = 0.0;
+  node.collapse = 0.0;
   node.body = static_cast<uint8_t>(world.body());
   if (findExcavationNear(world, node) != nullptr) return false;
   node.id = ++nextId_;
@@ -333,6 +369,7 @@ const ExcavationRecord* EditStore::findExcavationNear(const WorldAdapter& world,
     if (it == excavations_.end()) return;
     for (const ExcavationRecord& r : it->second) {
       if (r.body != static_cast<uint8_t>(world.body())) continue;
+      if (r.kind != static_cast<uint8_t>(ExcavationKind::Shaft)) continue;
       const double d = excavationDistance(world, probe, r);
       if (d <= tolerance && (best == nullptr || d < bestD)) {
         best = &r;
@@ -355,7 +392,186 @@ bool EditStore::removeExcavation(uint64_t id) {
   if (v.empty()) excavations_.erase(bucket);
   excavationKeyOf_.erase(k);
   excavationCount_--;
+  ++revision_;
   return true;
+}
+
+std::vector<ExcavationRecord> EditStore::excavationRecords(const WorldAdapter& world) const {
+  std::vector<ExcavationRecord> out;
+  const uint8_t body = static_cast<uint8_t>(world.body());
+  for (const auto& [key, bucket] : excavations_) {
+    (void)key;
+    for (const ExcavationRecord& r : bucket) {
+      if (r.body == body) out.push_back(r);
+    }
+  }
+  std::sort(out.begin(), out.end(),
+            [](const ExcavationRecord& a, const ExcavationRecord& b) { return a.id < b.id; });
+  return out;
+}
+
+bool EditStore::addTunnelNode(const WorldAdapter& world, ExcavationRecord& node) {
+  if (!finiteDirection(node.nx, node.ny, node.nz) || !std::isfinite(node.height) || !std::isfinite(node.radius) ||
+      !(node.radius > 0.0) || !std::isfinite(node.collapse) || node.collapse < 0.0) {
+    return false;
+  }
+  node.kind = static_cast<uint8_t>(ExcavationKind::Tunnel);
+  node.body = static_cast<uint8_t>(world.body());
+  const PlanetAnchor anchor{ node.nx, node.ny, node.nz, node.height };
+  if (findTunnelNodeNear(world, anchor, TunnelDuplicateTolerance) != nullptr) return false;
+  PlanetAnchor flat = anchor;
+  flat.height = 0.0;
+  const double surface = world.groundHeight(flat);
+  node.depth = std::isfinite(surface) ? surface - node.height : 0.0;
+  node.id = ++nextId_;
+  node.revision = ++revision_;
+  const LookupKey k = keyOf(world.radius(), excavationAnchor(node));
+  excavations_[k].push_back(node);
+  excavationKeyOf_[node.id] = k;
+  excavationCount_++;
+  return true;
+}
+
+const ExcavationRecord* EditStore::findTunnelNodeNear(const WorldAdapter& world, const PlanetAnchor& anchor,
+                                                      double tolerance) const {
+  const int reach = reachOf(tolerance);
+  if (reach < 0 || !finiteAnchor(anchor)) return nullptr;
+  const LookupKey k = keyOf(world.radius(), anchor);
+  const ExcavationRecord* best = nullptr;
+  double bestD = tolerance;
+  forNeighbors(k, reach, [&](const LookupKey& nk) {
+    auto it = excavations_.find(nk);
+    if (it == excavations_.end()) return;
+    for (const ExcavationRecord& r : it->second) {
+      if (r.body != static_cast<uint8_t>(world.body())) continue;
+      if (r.kind != static_cast<uint8_t>(ExcavationKind::Tunnel)) continue;
+      const double d = anchorDistance(world, anchor, PlanetAnchor{ r.nx, r.ny, r.nz, r.height });
+      if (d <= tolerance && (best == nullptr || d < bestD)) {
+        best = &r;
+        bestD = d;
+      }
+    }
+  });
+  return best;
+}
+
+const ExcavationRecord* EditStore::findTunnelNodeById(uint64_t id) const {
+  auto k = excavationKeyOf_.find(id);
+  if (k == excavationKeyOf_.end()) return nullptr;
+  auto bucket = excavations_.find(k->second);
+  if (bucket == excavations_.end()) return nullptr;
+  for (const ExcavationRecord& r : bucket->second) {
+    if (r.id == id && r.kind == static_cast<uint8_t>(ExcavationKind::Tunnel)) return &r;
+  }
+  return nullptr;
+}
+
+bool EditStore::updateTunnelNode(uint64_t id, double radius, double collapse) {
+  if (!std::isfinite(radius) || !(radius > 0.0) || !std::isfinite(collapse) || collapse < 0.0) return false;
+  auto k = excavationKeyOf_.find(id);
+  if (k == excavationKeyOf_.end()) return false;
+  auto bucket = excavations_.find(k->second);
+  if (bucket == excavations_.end()) return false;
+  for (ExcavationRecord& r : bucket->second) {
+    if (r.id == id && r.kind == static_cast<uint8_t>(ExcavationKind::Tunnel)) {
+      r.radius = radius;
+      r.collapse = collapse;
+      r.revision = ++revision_;
+      return true;
+    }
+  }
+  return false;
+}
+
+std::vector<ExcavationRecord> EditStore::tunnelNodes(const WorldAdapter& world) const {
+  std::vector<ExcavationRecord> out;
+  const uint8_t body = static_cast<uint8_t>(world.body());
+  for (const auto& [key, bucket] : excavations_) {
+    (void)key;
+    for (const ExcavationRecord& r : bucket) {
+      if (r.body == body && r.kind == static_cast<uint8_t>(ExcavationKind::Tunnel)) out.push_back(r);
+    }
+  }
+  return out;
+}
+
+bool EditStore::addSupportBeam(const WorldAdapter& world, SupportBeam& beam) {
+  if (!finiteAnchor(beam.a) || !finiteAnchor(beam.b)) return false;
+  if (!std::isfinite(beam.radius) || !(beam.radius > 0.0)) return false;
+  double a[3], b[3];
+  world.planetPoint(beam.a, a[0], a[1], a[2]);
+  world.planetPoint(beam.b, b[0], b[1], b[2]);
+  const double dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+  if (!(dx * dx + dy * dy + dz * dz > 1e-12)) return false;
+  beam.body = static_cast<uint8_t>(world.body());
+  const PlanetAnchor mid = midAnchor(beam.a, beam.b);
+  if (findSupportBeamNear(world, mid) != nullptr) return false;
+  beam.id = ++nextId_;
+  beam.revision = ++revision_;
+  const LookupKey k = keyOf(world.radius(), mid);
+  supports_[k].push_back(beam);
+  supportKeyOf_[beam.id] = k;
+  supportCount_++;
+  return true;
+}
+
+double EditStore::distanceToSupportBeam(const WorldAdapter& world, const SupportBeam& beam,
+                                        const PlanetAnchor& anchor) const {
+  double q[3], a[3], b[3];
+  world.planetPoint(anchor, q[0], q[1], q[2]);
+  world.planetPoint(beam.a, a[0], a[1], a[2]);
+  world.planetPoint(beam.b, b[0], b[1], b[2]);
+  return pointSegmentDistance(q, a, b);
+}
+
+const SupportBeam* EditStore::findSupportBeamNear(const WorldAdapter& world, const PlanetAnchor& anchor,
+                                                  double tolerance) const {
+  const int reach = reachOf(tolerance);
+  if (reach < 0 || !finiteAnchor(anchor)) return nullptr;
+  const LookupKey k = keyOf(world.radius(), anchor);
+  const SupportBeam* best = nullptr;
+  double bestD = tolerance;
+  forNeighbors(k, reach, [&](const LookupKey& nk) {
+    auto it = supports_.find(nk);
+    if (it == supports_.end()) return;
+    for (const SupportBeam& r : it->second) {
+      if (r.body != static_cast<uint8_t>(world.body())) continue;
+      const double d = distanceToSupportBeam(world, r, anchor);
+      if (d <= tolerance && (best == nullptr || d < bestD)) {
+        best = &r;
+        bestD = d;
+      }
+    }
+  });
+  return best;
+}
+
+bool EditStore::removeSupportBeam(uint64_t id) {
+  auto k = supportKeyOf_.find(id);
+  if (k == supportKeyOf_.end()) return false;
+  auto bucket = supports_.find(k->second);
+  if (bucket == supports_.end()) return false;
+  auto& v = bucket->second;
+  auto r = std::find_if(v.begin(), v.end(), [id](const SupportBeam& e) { return e.id == id; });
+  if (r == v.end()) return false;
+  v.erase(r);
+  if (v.empty()) supports_.erase(bucket);
+  supportKeyOf_.erase(k);
+  supportCount_--;
+  ++revision_;
+  return true;
+}
+
+std::vector<SupportBeam> EditStore::supportBeams(const WorldAdapter& world) const {
+  std::vector<SupportBeam> out;
+  const uint8_t body = static_cast<uint8_t>(world.body());
+  for (const auto& [key, bucket] : supports_) {
+    (void)key;
+    for (const SupportBeam& r : bucket) {
+      if (r.body == body) out.push_back(r);
+    }
+  }
+  return out;
 }
 
 }  // namespace sandbox

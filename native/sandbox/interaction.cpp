@@ -61,12 +61,12 @@ PlanetAnchor shardAnchor(const WorldAdapter& world, const PlanetAnchor& floor, d
 // and separated from the removed record and from the other shards, so a grab takes one shard at a time. The added
 // records are also copied to out so the live bridge can pile them into the terrain heightfield.
 std::size_t addRubble(const WorldAdapter& world, EditStore& store, const PlanetAnchor& floor, double volume,
-                      std::vector<BulkEdit>& out) {
+                      std::vector<BulkEdit>& out, Material material = Material::StoneShard) {
   std::size_t placed = 0;
   for (int i = 0; i < RubblePieces; i++) {
     BulkEdit shard;
     shard.anchor = shardAnchor(world, floor, 2.0 * Pi * static_cast<double>(i) / static_cast<double>(RubblePieces));
-    shard.material = Material::StoneShard;
+    shard.material = material;
     shard.amount = volume / static_cast<double>(RubblePieces);
     shard.kind = EditKind::Deposited;
     shard.loose = true;
@@ -175,13 +175,19 @@ HarvestResult harvestBulk(const WorldAdapter& world, EditStore& store, const Ray
   recordDig(world, store, hit);
   r.ok = true;
   r.fromGround = true;
-  const RockType rock = groundRockAt(world, store, hit.anchor, DigRadius);
-  if (rock != RockType::Sedimentary) {
-    // The dig cut into deeper stone strata: loose cobblestone shards fill the new floor. The player grabs them to clear
-    // the path, and they are the byproduct of the dig. No direct drop is given.
+  // Read the geology at the new floor: the strata and the ore discs use the same sampleAt host-rock rules as tunnels.
+  const D3 dir = normalized(d3FromAnchor(hit.anchor));
+  const double floorDepth = dugDepthAt(world, store, hit.anchor, DigRadius);
+  const GeologySample sample = sampleAt(world, dir, floorDepth);
+  if (sample.ore != OreType::None) {
+    // Ore-bearing rock gives counted ore nuggets: each nugget holds 0.0625 m3, so one 0.25 m3 dig gives four.
+    r.drops.push_back(Drop{ materialForOre(sample.ore), groundAmount });
+  } else if (sample.rock != RockType::Sedimentary) {
+    // The dig cut into deeper stone without ore: loose cobblestone shards fill the new floor. The player grabs them to
+    // clear the path, and they are the byproduct of the dig. No direct drop is given.
     r.rubble = addRubble(world, store, removed.anchor, groundAmount, r.rubbleEdits);
   }
-  if (r.rubble == 0) r.drops.push_back(Drop{ groundMaterial, groundAmount });
+  if (r.rubble == 0 && r.drops.empty()) r.drops.push_back(Drop{ groundMaterial, groundAmount });
   return r;
 }
 

@@ -15,20 +15,26 @@ enum class Material : uint8_t {
   StoneShard,  // coarse pieces, larger than gravel
   Water,
   Wood,        // carried as log segments; isBulk(Wood) is false
+  CopperOre,   // ore shards: 0.0625 m3 each, from tunnel digs in copper discs
+  TinOre,
+  IronOre,
 };
 
 constexpr bool isBulk(Material m) {
   return m == Material::Sand || m == Material::Dirt || m == Material::Gravel || m == Material::StoneShard ||
-         m == Material::Water;
+         m == Material::Water || m == Material::CopperOre || m == Material::TinOre || m == Material::IronOre;
 }
 
 // Volume in cubic metres of one carried item. A normal bulk item is one dig scoop (0.25 m3). A loose cobblestone
-// shard is one quarter of a stone dig, so grabbing and throwing a shard move the same 0.0625 m3.
+// shard is one quarter of a stone dig, so grabbing and throwing a shard move the same 0.0625 m3. Ore shards move the
+// same 0.0625 m3.
 constexpr double BulkItemVolume = 0.25;
 constexpr double ShardItemVolume = 0.0625;
 
 constexpr double itemVolume(Material m) {
-  return m == Material::StoneShard ? ShardItemVolume : BulkItemVolume;
+  return m == Material::StoneShard || m == Material::CopperOre || m == Material::TinOre || m == Material::IronOre
+             ? ShardItemVolume
+             : BulkItemVolume;
 }
 
 // Number of carried items that hold a bulk volume. The volume rounds to the nearest item; a positive volume that
@@ -47,6 +53,9 @@ inline const char* materialName(Material m) {
     case Material::StoneShard: return "stone shard";
     case Material::Water: return "water";
     case Material::Wood: return "wood";
+    case Material::CopperOre: return "copper ore";
+    case Material::TinOre: return "tin ore";
+    case Material::IronOre: return "iron ore";
     default: return "none";
   }
 }

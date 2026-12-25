@@ -70,8 +70,10 @@ PlaceResult placeBulk(const WorldAdapter& world, EditStore& store, const RayHit&
 // of its material and amount. Loose rubble is also grabbed anywhere over the hole and returned the same way, even when
 // the hit is on the raised pile in the terrain. Otherwise, if groundMaterial is bulk and groundAmount is positive, a
 // removed record is kept at the new hole floor and the dig leaves an excavation record. When the new floor is a deeper
-// stone stratum, loose cobblestone shard records fill it (rubble) and no direct drop is given: grab the shards to dig
-// further. Returns ok = false if there is nothing to harvest.
+// stone stratum without ore, loose cobblestone shard records fill it (rubble) and no direct drop is given: grab the
+// shards to dig further. When sampleAt reports ore at the new floor (copper, tin or iron by its host-rock rules), the
+// dig gives counted ore nugget drops instead, four 0.0625 m3 nuggets for one 0.25 m3 dig. Returns ok = false if there is
+// nothing to harvest.
 HarvestResult harvestBulk(const WorldAdapter& world, EditStore& store, const RayHit& hit, Material groundMaterial,
                           double groundAmount = 0.25);
 

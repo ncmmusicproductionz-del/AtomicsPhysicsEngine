@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <vector>
 
 namespace sandbox {
@@ -124,6 +125,37 @@ const char* readingName(ReadingTier tier) {
     case ReadingTier::Large: return "large";
     default: return "none";
   }
+}
+
+bool prospectAt(const WorldAdapter& world, const D3& n, double depth, double searchRadiusMeters, DensityResult& density,
+                NodeReadings& node) {
+  if (!std::isfinite(searchRadiusMeters) || searchRadiusMeters < MinNodeSearchRadius ||
+      searchRadiusMeters > MaxNodeSearchRadius) {
+    return false;
+  }
+  NodeReadings readings;
+  if (!nodeSearch(world, n, depth, searchRadiusMeters, readings)) return false;
+  density = densitySearch(world, n);
+  node = readings;
+  return true;
+}
+
+std::string densityText(const DensityResult& density) {
+  auto percent = [](double v) {
+    if (!std::isfinite(v)) return 0;
+    return static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 100.0));
+  };
+  char out[96];
+  snprintf(out, sizeof out, "Cu %d%% Sn %d%% Fe %d%%", percent(density.copper), percent(density.tin),
+           percent(density.iron));
+  return std::string(out);
+}
+
+std::string nodeText(const NodeReadings& readings) {
+  char out[96];
+  snprintf(out, sizeof out, "Cu %s Sn %s Fe %s", readingName(readings.copper), readingName(readings.tin),
+           readingName(readings.iron));
+  return std::string(out);
 }
 
 }  // namespace sandbox

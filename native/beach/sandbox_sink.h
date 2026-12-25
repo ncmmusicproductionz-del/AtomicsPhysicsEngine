@@ -43,6 +43,9 @@ inline bool paintFor(Material material, float paint[4]) {
       paint[1] = 1;
       return true;
     case Material::StoneShard:
+    case Material::CopperOre:
+    case Material::TinOre:
+    case Material::IronOre:
       paint[1] = 1;  // the engine ground has no shard paint: use coarse gravel
       return true;
     case Material::Water:
@@ -55,8 +58,13 @@ inline bool paintFor(Material material, float paint[4]) {
 
 // Brush radius for a bulk edit. A stone shard pile is wider than a dug hole so the player can see the rubble inside
 // the hole. A ground dig passes its radius explicitly so the hole depth matches the sandbox record.
+inline bool isShardMaterial(Material material) {
+  return material == Material::StoneShard || material == Material::CopperOre || material == Material::TinOre ||
+         material == Material::IronOre;
+}
+
 inline float brushRadiusFor(Material material) {
-  return material == Material::StoneShard ? ShardBrushRadius : BulkBrushRadius;
+  return isShardMaterial(material) ? ShardBrushRadius : BulkBrushRadius;
 }
 
 // Brush amount that lowers the ground at a dig hit from hitHeight to the floor the sandbox recorded (floorDepth metres

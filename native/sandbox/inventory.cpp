@@ -21,6 +21,20 @@ uint32_t Inventory::count(Material material) const {
   return total > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(total);
 }
 
+bool Inventory::restore(const std::array<ItemStack, InventorySlots>& slots, int selected) {
+  if (selected < 0 || selected >= HotbarSlots) return false;
+  std::array<ItemStack, InventorySlots> next{};
+  for (int i = 0; i < InventorySlots; i++) {
+    const ItemStack& s = slots[static_cast<std::size_t>(i)];
+    if (s.count > MaxStack) return false;
+    if (s.count > 0 && s.material == Material::None) return false;
+    if (s.count > 0) next[static_cast<std::size_t>(i)] = s;
+  }
+  slots_ = next;
+  selected_ = selected;
+  return true;
+}
+
 uint32_t Inventory::add(Material material, uint32_t count) {
   if (material == Material::None || count == 0) return count;
   uint32_t left = count;

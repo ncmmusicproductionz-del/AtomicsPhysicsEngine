@@ -47,6 +47,9 @@ class RecipeBook {
   const std::vector<Recipe>& all() const { return recipes_; }
   const Recipe* find(const std::string& id) const;
   bool canCraft(const std::string& id, const Inventory& inventory) const;
+  // First recipe that the inventory can craft, in recipe file order. Returns nullptr when none can be crafted. The F4
+  // craft key and the HUD active recipe name both use this choice.
+  const Recipe* firstCraftable(const Inventory& inventory) const;
   // Removes all inputs and adds all outputs. Returns ok = false and changes nothing if the recipe is unknown,
   // inputs are missing, or outputs do not fit in the inventory.
   CraftResult craft(const std::string& id, Inventory& inventory) const;

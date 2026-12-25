@@ -636,11 +636,35 @@ struct Game {
   sandbox::Inventory sandboxInv;
   sandbox::EditStore sandboxStore;
   sandbox::RecipeBook sandboxRecipes;
+  // Latest F5 prospecting result for the sandbox HUD strip (regional density and node readings at the aim point).
+  bool sandboxProspectValid = false;
+  sandbox::DensityResult sandboxProspectDensity;
+  sandbox::NodeReadings sandboxProspectNode;
+  double sandboxProspectDepth = 0;
+  double sandboxProspectRadius = 10.0;  // metres; clamped to 6..12 when F5 runs
   std::vector<sandbox::EngineEdit> sandboxQueue;  // edits for the engine, one brush edit per frame
   bool sandboxAimFix = false;  // put this frame's brush at sandboxAimAt instead of the look point
   float sandboxAimAt[3] = {};
   int sandboxHold = 0;  // frames to ignore sandbox clicks after a held aim point, until stateAt is fresh again
   uint64_t sandboxChart = 0;
+
+  // ---- sandbox tunnels (tunnel.inc): chart mesh, portal mask, player light and collision handoff
+  sandbox::PortalMask sandboxPortals;       // portal cells at tunnel mouths (sparse chart cell list)
+  sandbox::TunnelMesh sandboxTunnelMesh;    // triangle-list mesh of the current chart
+  uint32_t sandboxTunnelStoreRev = ~0u;     // store revision the mesh and portal cells were built for
+  std::vector<uint64_t> sandboxPortalNodeIds;   // tunnel node ids whose portal cells were last refreshed
+  std::vector<uint32_t> sandboxPortalNodeRevs;  // their node revision at that refresh
+  bool sandboxPortalTouchValid = false;     // a ground edit can change portal cells near sandboxPortalTouch
+  sandbox::PlanetAnchor sandboxPortalTouch; // the last ground edit anchor for that local portal refresh
+  uint64_t sandboxPortalWin[2] = {};        // window key and chart the GPU portal mask was uploaded for
+  uint32_t sandboxPortalWords = 0;          // uints in the portal bit mask
+  bool sandboxTunnelDirty = true;           // rebuild mesh and portal cells before the next frame
+  bool sandboxTunnelLoaded = false;
+  bool sandboxHasTunnels = false;           // this chart has tunnel nodes (collision check runs only then)
+  bool sandboxTunnelOn = false;             // the player is inside a tunnel volume or portal cell
+  uint64_t sandboxTunnelNode = 0;           // node the player is inside
+  sandbox::PlanetAnchor sandboxFeet;        // last resolved feet anchor inside the tunnel
+  double sandboxFeetX = 0, sandboxFeetZ = 0;  // its local chart x and z
 
   planet::D3 under() const { return W.chart.dir(eye.x, eye.z); }
 
@@ -904,12 +928,25 @@ struct Game {
   void sandboxInit();
   void sandboxControl(float dt);
   void sandboxFrame(Globals& g, float dt);
+  void sandboxHudWords(int W, int H);
   void sandboxChartChanged();
   void sandboxLocal(const sandbox::PlanetAnchor& a, float out[3]) const;
   bool sandboxTarget(const sandbox::AnalyticAdapter& world, sandbox::RayHit& out) const;
   void sandboxBrushDig(float radius, float rate, float step);
   bool sandboxHarvest();
   bool sandboxPlace();
+
+  // tunnel.inc
+  std::string sandboxTunnelPath() const;
+  void sandboxLoad();
+  void sandboxSave() const;
+  void sandboxTunnelChanged();
+  void sandboxTunnelUploadMesh();
+  void sandboxTunnelUploadPortal();
+  void sandboxTunnelFrame(Globals& g, float dt);
+  bool sandboxTunnelDig(const Vec3& aimDir, bool widen);
+  bool sandboxTunnelSupport();
+  bool sandboxTunnelMove(float dt, bool low);
 
   // frame.inc
   void packPart(Globals& g);

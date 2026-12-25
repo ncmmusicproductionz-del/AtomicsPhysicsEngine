@@ -23,6 +23,7 @@ vec4 sceneAlong(vec3 P, vec3 R) {
     float tt = t * (1.0 + 0.6 * j);
     vec3 q = P + R * tt;
     if (!inWin(q.xz)) break;
+    if (portalAt(q.xz)) continue;  // a tunnel mouth: no heightfield floor for this ray
     int c = idx(ivec2(floor(q.xz / DX)));
     if (pc.g.MT.d[c] != 0u) {  // plain colour only: ripples break the reflection up anyway
       float top, bottom, k;
@@ -378,6 +379,9 @@ vec4 nearLand(vec2 p, vec4 s, vec4 w, vec2 ax, vec2 ay, out vec3 at) {
 
 void main() {
   vec2 p = vP, ax = dFdx(vR), ay = dFdy(vR);
+#ifndef PACK
+  if (portalAt(p)) discard;  // a tunnel mouth: the heightfield does not cover the entrance
+#endif
   px = max(sqrt(abs(ax.x * ay.y - ax.y * ay.x)), 0.35 * max(length(ax), length(ay)));
   pxLong = max(length(ax), length(ay));
   px *= pc.g.jit.z;

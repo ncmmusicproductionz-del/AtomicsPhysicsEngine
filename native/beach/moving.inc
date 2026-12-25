@@ -226,8 +226,12 @@ void Game::control(float dt) {
   if (inSpace) spaceMove(dt, f, r);
   else { planetMove(dt, f, r, sp); }
   const bool low = crouching();
+  // Inside a tunnel or portal cell the surface heightfield must not push the player back up: tunnel collision takes over.
+  const bool inTunnel = !surv && !inSpace && sandboxTunnelMove(dt, low);
   const float* gr = beach.stateAt(1);
-  if (airborne && !fly) {
+  if (inTunnel) {
+    airborne = false;
+  } else if (airborne && !fly) {
     const float g0 = !(beach.live() && beach.liveFrames > 4) ? float(std::max(planet::height(under()), -1.4) - W.datum)
                                                              : std::max(gr[0], gr[1] - 1.48f),
                 floor_ = std::max(g0, surv ? standing(eye.x, eye.z, eye.y - 1.6f) : -1e9f) + 1.6f;

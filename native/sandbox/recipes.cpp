@@ -95,6 +95,9 @@ bool RecipeBook::parseMaterial(const std::string& name, Material& out) {
   if (name == "stone_shard") { out = Material::StoneShard; return true; }
   if (name == "water") { out = Material::Water; return true; }
   if (name == "wood") { out = Material::Wood; return true; }
+  if (name == "copper_ore") { out = Material::CopperOre; return true; }
+  if (name == "tin_ore") { out = Material::TinOre; return true; }
+  if (name == "iron_ore") { out = Material::IronOre; return true; }
   return false;
 }
 
@@ -143,6 +146,13 @@ bool RecipeBook::loadFromFile(const std::string& path, std::string* error) {
 const Recipe* RecipeBook::find(const std::string& id) const {
   for (const Recipe& r : recipes_) {
     if (r.id == id) return &r;
+  }
+  return nullptr;
+}
+
+const Recipe* RecipeBook::firstCraftable(const Inventory& inventory) const {
+  for (const Recipe& recipe : recipes_) {
+    if (canCraft(recipe.id, inventory)) return &recipe;
   }
   return nullptr;
 }

@@ -148,7 +148,7 @@ Packs are not part of this project and keep their authors' terms.
 | M | Main menu |
 | Delete | Editor |
 
-Only in the Sandbox: F2 turns digging and carrying on and off. The left mouse button digs, the right one places, F3 picks what you place, F4 crafts.
+Only in the Sandbox: F2 turns digging and carrying on and off. The left mouse button digs, the right one places, F3 picks what you place, F4 crafts. A level aim (left mouse) digs a horizontal drift into a tunnel; inside a tunnel, Shift + left mouse widens the drift and the right mouse with wood selected sets a support beam.
 
 Only in Survival: 1 to 9 or the mouse wheel take a tool, Q empties your hands, E takes or uses what you look at, F eats, B builds (R and the mouse wheel turn a piece). With the hammer in hand, the left mouse button raises a wall to a better one; hold E with it to take a piece down. E also sits down on a chair, opens a store, lights the hearth and lamps, and moves shutters and curtains; with the knife in hand, hold the left mouse button at a panel or a figure to carve it.
 
