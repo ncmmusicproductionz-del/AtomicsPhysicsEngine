@@ -31,10 +31,10 @@ inline double step(double a, double b, double x) {
 }
 
 // Two bodies share these formulas: the planet (body 0) and its moon (body 1). R and FREQ belong to the one you are at; toBody()
-// changes it MOONUP: moonAt in planetground.glsl. MOONWAY: metres between the two middles. MOONG: pull of the moon against the
-// planet's
+// changes it MOONUP: moonAt in planetground.glsl. MOONWAY: metres between the two middles, set so the moon has the real
+// Moon's mean angular radius of 1,737,400 / 384,400,000 rad at the home world. MOONG: pull of the moon against the planet's
 constexpr double RPLANET = ATOMICS_PLANET_RADIUS, RMOON = ATOMICS_MOON_RADIUS, MOONUP = ATOMICS_MOON_UP,
-                 MOONWAY = RMOON / 0.015, MOONG = 1.62 / 9.81;
+                 MOONWAY = RMOON * (384400000.0 / 1737400.0), MOONG = 1.62 / 9.81;
 constexpr double MIN_PLANET_RADIUS = ATOMICS_PLANET_MIN_RADIUS, MAX_PLANET_RADIUS = ATOMICS_PLANET_MAX_RADIUS;
 // The home radius can be chosen before a new sandbox world is made; the moon and outer worlds never change.
 inline double worldRadius = RPLANET;
@@ -57,14 +57,22 @@ inline float worldSeedFloatBits() {
 }
 inline double R = RPLANET;
 inline int body = 0;
-// all there are: the planet, its moon, and the two outer worlds Rime and Ember (shaders/blockland.glsl)
-// and the loose rock you are at, body ROCK: an asteroid, or a piece of a world that was blown up. There are many; `rock` says which
-constexpr int BODIES = 5, ROCK = 4;
-inline double RB[BODIES] = { RPLANET, RMOON, 20000, 20000, 4000 };
-constexpr double PULL[BODIES] = { 1, MOONG, 0.55, 0.70, 0 };
-constexpr const char* NAME[BODIES] = { "planet", "moon", "Rime", "Ember", "rock" };
+// all there are: the planet, its moon, the two outer worlds Rime and Ember (shaders/blockland.glsl), the loose rock you are at,
+// body ROCK: an asteroid, or a piece of a world that was blown up, and the solid planets and dwarf planets of the home system:
+// Mercury, Venus, Mars, Pluto, Ceres, Eris, Haumea and Makemake. All of them can be landed on and dug. Their ground is the
+// lunar formula (moonHeight) with its own seed and look; VENUS and MARS carry air.
+constexpr int ROCK = 4, SOLID_FIRST = 5, MERCURY = 5, VENUS = 6, MARS = 7, PLUTO = 8, CERES = 9, ERIS = 10, HAUMEA = 11,
+              MAKEMAKE = 12, BODIES = 13;
+inline double RB[BODIES] = { RPLANET, RMOON, 20000, 20000, 4000, 360000, 570000, 319000, 112000, 44500, 110000, 77000, 67000 };
+constexpr double PULL[BODIES] = { 1, MOONG, 0.55, 0.70, 0, 0.38, 0.90, 0.38, 0.07, 0.035, 0.08, 0.05, 0.05 };
+constexpr const char* NAME[BODIES] = { "planet", "moon", "Rime", "Ember", "rock", "Mercury", "Venus", "Mars",
+                                        "Pluto", "Ceres", "Eris",  "Haumea", "Makemake" };
 
 inline bool columnWorld() { return body == 2 || body == 3; }
+// a solid planet or dwarf planet of the home system (not the moon, the outer worlds or a loose rock)
+inline bool isSolid(int b) { return b >= SOLID_FIRST && b < BODIES; }
+// does it hold an atmosphere? The moon, rocks and dwarf planets do not; Venus and Mars do
+inline bool hasAir(int b) { return b == 0 || b == 2 || b == 3 || b == VENUS || b == MARS; }
 
 // A loose rock. of: 0 or 1 a piece of the planet or the moon, -1 an asteroid. Its ground is the moon's formulas with other numbers
 // (moonHeight), so the small ones are lumps and the craters keep their shape
@@ -88,8 +96,10 @@ struct System {
   int32_t look = 0;                         // its colour and great craters, for moonAt in planetground.glsl
   int small_ = 3;                           // which of the two worlds of cubes are there, a bit each
   uint32_t cubes = 0;                       // mixed into every number their land is made of
-  D3 at[2] = { { -0.62, 0.40, -0.55 }, { 0.70, 0.34, -0.48 } };  // where they are, on the axes of the place you start at
-  double far_[2] = { 3.0e6, 3.8e6 };
+  D3 at[BODIES - 2] = { { -0.62, 0.40, -0.55 }, { 0.70, 0.34, -0.48 }, { 0.72, 0.42, 0.55 }, { -0.35, 0.55, 0.76 },
+                        { 0.10, 0.28, -0.95 }, { -0.78, 0.32, 0.54 }, { 0.45, -0.72, 0.52 }, { -0.52, -0.58, -0.63 },
+                        { 0.88, -0.22, -0.42 }, { -0.18, 0.88, -0.44 } };  // where they are, on the axes of the place you start at
+  double far_[BODIES - 2] = { 3.0e6, 3.8e6, 5.2e6, 6.4e6, 7.6e6, 8.8e6, 10.0e6, 11.2e6, 12.4e6, 13.6e6 };
   D3 belt{ 0.2498, 0.9294, 0.2718 };        // across the plane of the belt
   double in_ = 1.12e6, out_ = 1.48e6, thick = 60000, share = 0.42, big = 5000;  // its edges, half its height, how full it is
   int stone = 0;                            // most of its rocks: 1 coal black, 2 stony, 3 iron, 4 dirty ice; 0 any
@@ -100,7 +110,11 @@ struct System {
 inline System sys;
 
 // is this body there at all
-inline bool has(int b) { return b != 2 && b != 3 || (sys.small_ >> (b - 2) & 1); }
+inline bool has(int b) {
+  if (b < 0 || b >= BODIES) return false;
+  if (b >= SOLID_FIRST) return !foreign;  // the solid planets belong to the home system only
+  return b != 2 && b != 3 || (sys.small_ >> (b - 2) & 1);
+}
 
 inline double pullOf(int b);
 
@@ -368,7 +382,8 @@ inline double craters(int k, D3 n) {
                  t = (g >> 8 & 1023) / 1023.0, age = 0.25 + 0.75 * (g >> 18 & 1023) / 1023.0, rr = 0.09 + 0.22 * t * t,
                  s = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / (rr * rr);
     if (s >= 2.56) continue;
-    const double rad = rr * R / FREQ[k], big = step(400, 3000, rad), D = 0.28 + (0.13 - 0.28) * big, w = (2.56 - s) / 1.56;
+    const double rad = rr * (isSolid(body) ? RMOON : R) / FREQ[k], big = step(400, 3000, rad),
+                 D = 0.28 + (0.13 - 0.28) * big, w = (2.56 - s) / 1.56;
     r += rad * age * (s < 1 ? (D + 0.06) * s - D + 0.07 * big * std::exp(-28 * s) : 0.06 * w * w);
   }
   return r;
@@ -396,10 +411,11 @@ inline D3 lookTurned(D3 v) {
 inline double greatCraters(D3 n) {
   double r = 0;
   const int many = sys.look ? sys.look >> 18 & 15 : 14;
+  const double scale = RB[1];
   for (int i = 0; i < many; i++) {
     const double* G = GREATS[i];
     const D3 v = n - lookTurned({ G[0], G[1], G[2] });
-    const double s = dot(v, v) / (G[3] * G[3]), rad = G[3] * RB[1];
+    const double s = dot(v, v) / (G[3] * G[3]), rad = G[3] * scale;
     if (s >= 2.9) continue;
     if (s < 1) {
       const double q = s * s * s;
@@ -794,7 +810,12 @@ inline double height(D3 n, bool broad = false, bool bare = false) {
 constexpr int CHART_M_MOON = 51;
 inline int chartSquares() {
   const int home = (int)(ATOMICS_CHART_SQUARES * (worldRadius / ATOMICS_PLANET_REF_RADIUS) + 0.5);
-  return wild && !body ? 8 : body == 0 ? home : body == 1 ? (int)std::lround(CHART_M_MOON * sys.moon) : body == ROCK ? (int)std::clamp(R / 375, 6.0, 24.0) : 32;
+  return wild && !body ? 8
+         : body == 0   ? home
+         : body == 1   ? (int)std::lround(CHART_M_MOON * sys.moon)
+         : body == ROCK ? (int)std::clamp(R / 375, 6.0, 24.0)
+         : isSolid(body) ? (int)std::clamp(std::lround(CHART_M_MOON * R / RMOON), 12L, 960L)
+                        : 32;
 }
 
 // how far from the middle of a chart you can go before it turns over (m): about twice its half width, 950 m at the reference planet
@@ -824,7 +845,8 @@ struct Chart {
     const D3 h = std::fabs(k.N.x) < 0.75 ? D3{ 1, 0, 0 } : D3{ 0, 0, 1 };
     k.X = unit(h - k.N * dot(h, k.N));
     k.Z = cross(k.X, k.N);
-    k.id = uint64_t(face) << 32 | uint64_t(i) << 16 | uint64_t(j) | 1ull << 40 | uint64_t(body) << 41 | (body == ROCK ? uint64_t(rock.seed) << 44 : 0);
+    k.id = uint64_t(face) << 32 | uint64_t(i) << 16 | uint64_t(j) | 1ull << 40 | uint64_t(body & 127) << 41 |
+           (body == ROCK ? uint64_t(hash(rock.seed)) << 48 : 0);
     return k;
   }
 
@@ -866,8 +888,9 @@ struct Gpu {
   float worlds[2][4];
   float floors[48][4];  // survival: what stands on the ground there, x, -, z, how far nothing grows; propN[2] of them
   // runtime planet scale: radius, macro growth, detail growth, farm turn; then the seven planet octaves and three cloud octaves;
-  // then seasons: spin axis xyz, sin(theta - lag), sin(declination), hour angle, cloud cover, rain, two spare
-  float build[24];
+  // then seasons: spin axis xyz, sin(theta - lag), sin(declination), hour angle, cloud cover, rain;
+  // then atmosphere top, Rayleigh scale height, Mie scale height, and reversed-Z near distance
+  float build[28];
   // tectonic landforms of the survival planet (tectonicArcs): 16 arcs, four vec4 each (start+style, end+side,
   // height+width, scarp offset+centre+span), and how many are used
   float arc[64][4];
@@ -876,10 +899,18 @@ struct Gpu {
   float volcano[24][4];
   int32_t volcN[4];
   int32_t seed[4];  // world seed, 0 for the default land; XORed into the noise seeds on both sides
+  // Solar System sky bodies as camera-relative float directions in the current chart frame (four vec4 each):
+  // (direction xyz, sine of angular radius), (albedo rgb, appearance style), (Sun direction xyz, relative flux),
+  // (spin axis xyz in chart axes, spin phase).
+  int32_t solarCount[4];
+  float solar[512][4];
+  // solid planets of the home system: x appearance style (0 none, 1 Mercury .. 8 Makemake), y air kind (0 none, 1 Venus dense,
+  // 2 Mars thin), z and w spare
+  int32_t solid[4];
 };
 
-static_assert(sizeof(Gpu) == 7 * 16 + 5 * 16 + 28 * 28 + 6 * 20 + 32 + 208 + 1024 + 32 + 1040 + 528 + 32 + 208 + 384 + 96 + 384 + 16 + 32 + 768 + 96 +
-                              64 * 16 + 16 + 24 * 16 + 16 + 16);
+static_assert(sizeof(Gpu) == 7 * 16 + 5 * 16 + 28 * 28 + 6 * 20 + 32 + 208 + 1024 + 32 + 1040 + 528 + 32 + 208 + 384 + 96 + 384 + 16 + 32 + 768 + 112 +
+                              64 * 16 + 16 + 24 * 16 + 16 + 16 + 16 + 8192 + 16);
 
 // The trunk of a palm, the same numbers as in shaders/palm.glsl: enough to know how much wood is left beside a notch and what it
 // has to carry
@@ -1633,7 +1664,8 @@ inline uint32_t landSeed(uint32_t s) {
 
 inline void toBody(int b) {
   worldSeedBits ^= rockBits;
-  worldSeedBits ^= rockBits = b == ROCK ? rock.seed : 0;
+  const uint32_t nextBits = b == ROCK ? rock.seed : isSolid(b) ? hash(uint32_t(b) * 0x9e3779b9u + 0x51ed270bu) : 0;
+  worldSeedBits ^= rockBits = nextBits;
   body = b;
   R = RB[b];
   if (b == ROCK) {
@@ -1860,7 +1892,8 @@ struct World {
     g.build[3] = (float)(Wood::M * 0.63661977);
     for (int k = 0; k < 7; k++) g.build[4 + k] = (float)FPLANET[k];
     for (int k = 0; k < 3; k++) g.build[11 + k] = (float)FPLANET[15 + k];
-    for (int k = 14; k < 24; k++) g.build[k] = 0.0f;
+    for (int k = 14; k < 28; k++) g.build[k] = 0.0f;
+    g.build[27] = 1.0f;
     const int arcCount = wild && !body ? std::min(tectonicArcCount, ARCS) : 0;
     g.arcN[0] = arcCount;
     g.arcN[1] = g.arcN[2] = g.arcN[3] = 0;
@@ -1910,8 +1943,11 @@ struct World {
     g.falls[0] = alt < 4000 ? (int32_t)falls.size() : 0;
     g.falls[1] = 0;
     g.falls[2] = height(n, true) > 18;
-    g.falls[3] = body == ROCK ? 1 : body;
+    g.falls[3] = body == ROCK ? 1 : isSolid(body) ? 1 : body;
     g.ices[3] = body == ROCK ? 3 + rock.of : wild && !body;
+    g.solid[0] = isSolid(body) ? body - SOLID_FIRST + 1 : 0;
+    g.solid[1] = body == VENUS ? 1 : body == MARS ? 2 : 0;
+    g.solid[2] = g.solid[3] = 0;
     for (size_t i = 0; i < falls.size(); i++) {
       const Fall& q = falls[i];
       const D3 d = q.n - chart.N, e = q.n - n;
@@ -1964,6 +2000,12 @@ struct World {
       g.seed[2] = (body ? 0 : leaves) | (sys.rain & 255) << 8 | air << 16 | leaves << 24;
       g.seed[3] = sys.look;
       g.blockOn[3] = (int32_t)sys.cubes;
+    } else if (isSolid(body)) {
+      // Venus and Mars have air tinted by their gas and dust; the others are airless
+      const int32_t air = body == VENUS ? 4 : body == MARS ? 3 : 0;
+      g.seed[1] = air;
+      g.seed[2] = air << 16;
+      g.seed[3] = 0;
     }
     static const double T[6] = { 7.1, 5.6, 4.4, 3.5, 2.8, 2.2 };
     for (int i = 0; i < 6; i++) {

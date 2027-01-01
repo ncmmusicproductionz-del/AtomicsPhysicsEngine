@@ -87,8 +87,8 @@ bool Game::hidden(planet::D3 d) const {
     return a > 0 && std::sqrt(std::max(0.0, l * l - a * a)) < r;
   };
   if (by(standAt() * -1.0, planet::R)) return true;
-  for (int b = 0; b < planet::ROCK; b++)
-    if (b != planet::body && planet::has(b) && by(wayTo(b), planet::RB[b])) return true;
+  for (int b = 0; b < planet::BODIES; b++)
+    if (b != planet::ROCK && b != planet::body && planet::has(b) && by(wayTo(b), planet::RB[b])) return true;
   return false;
 }
 

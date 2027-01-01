@@ -206,7 +206,7 @@ void palmCorner(vec4 t, vec4 e, int kind, int detail) {
     vH = vec4(e.y, age, rnd, g.x > -1e8 ? g.x : B.y);
     vO = max(vO, 0.6);
     vec3 q = vP - pc.g.cam;
-    gl_Position = shifted(vec4(dot(q, pc.g.right) * pc.g.fx, -dot(q, pc.g.up) * pc.g.fy, 0.015, dot(q, pc.g.fwd)));
+    gl_Position = shifted(vec4(dot(q, pc.g.right) * pc.g.fx, -dot(q, pc.g.up) * pc.g.fy, cameraNear(), dot(q, pc.g.fwd)));
     return;
   }
   float bend = 0.0011 * x.y * x.y * min(1.0, 9.0 / max(p.H, 1.0));
@@ -219,7 +219,7 @@ void palmCorner(vec4 t, vec4 e, int kind, int detail) {
   vN = n;
   vH = vec4(e.y, age, rnd, t.y);
   vec3 q = vP - pc.g.cam;
-  gl_Position = shifted(vec4(dot(q, pc.g.right) * pc.g.fx, -dot(q, pc.g.up) * pc.g.fy, 0.015, dot(q, pc.g.fwd)));
+  gl_Position = shifted(vec4(dot(q, pc.g.right) * pc.g.fx, -dot(q, pc.g.up) * pc.g.fy, cameraNear(), dot(q, pc.g.fwd)));
 }
 
 // a tree of broad.glsl: its trunk, limbs, branches and twigs as tubes, then the cards with leaves or blossoms
@@ -498,7 +498,7 @@ void broadCorner(vec4 t, vec4 e, int kind, int detail) {
   vN = n;
   vH = vec4(e.y, e.z, rnd, t.y);
   vec3 q2 = vP - pc.g.cam;
-  gl_Position = shifted(vec4(dot(q2, pc.g.right) * pc.g.fx, -dot(q2, pc.g.up) * pc.g.fy, 0.015, dot(q2, pc.g.fwd)));
+  gl_Position = shifted(vec4(dot(q2, pc.g.right) * pc.g.fx, -dot(q2, pc.g.up) * pc.g.fy, cameraNear(), dot(q2, pc.g.fwd)));
 }
 
 // one blade of a tuft: a strip of fixed length, bent into an arc by its own weight and by how the grass leans here (grass.comp).
@@ -635,7 +635,7 @@ void fieldCorner(vec4 t, vec4 e, int kind, int detail) {
   vP.y -= dot(o, o) / (2.0 * PL.R);
   vN = n;
   vec3 q2 = vP - pc.g.cam;
-  gl_Position = shifted(vec4(dot(q2, pc.g.right) * pc.g.fx, -dot(q2, pc.g.up) * pc.g.fy, 0.015, dot(q2, pc.g.fwd)));
+  gl_Position = shifted(vec4(dot(q2, pc.g.right) * pc.g.fx, -dot(q2, pc.g.up) * pc.g.fy, cameraNear(), dot(q2, pc.g.fwd)));
 }
 
 void blade(vec4 t, vec4 e, int kind, int detail) {
@@ -681,7 +681,7 @@ void blade(vec4 t, vec4 e, int kind, int detail) {
   vH = vec4(a.z, b.z, t.w, t.y);
   vW = vec4(hash3(key, 977), hash3(key, strand + 655).x);
   vec3 v = vP - pc.g.cam;
-  gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, 0.015, dot(v, pc.g.fwd)));
+  gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, cameraNear(), dot(v, pc.g.fwd)));
 }
 
 // small.glsl: one corner of a leaf, a petal or a stalk
@@ -723,7 +723,7 @@ void smallCorner(vec4 t, vec4 e, int kind, int detail) {
   vH = vec4(e.yzw, t.y);
   vW = vec4(hash3(key, 1401 + i), side);
   vec3 v = vP - pc.g.cam;
-  gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, 0.015, dot(v, pc.g.fwd)));
+  gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, cameraNear(), dot(v, pc.g.fwd)));
 }
 
 void main() {

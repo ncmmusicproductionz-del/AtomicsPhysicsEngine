@@ -21,7 +21,7 @@ layout(location = 5) out flat int vM;
 
 void project() {
   vec3 v = vP - pc.g.cam;
-  gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, 0.015, dot(v, pc.g.fwd)));
+  gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, cameraNear(), dot(v, pc.g.fwd)));
 }
 
 // corner n of a cube with K x K squares on each face, as a direction. The angles between them are even

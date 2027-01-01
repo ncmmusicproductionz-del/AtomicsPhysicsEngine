@@ -28,7 +28,12 @@ void main() {
                                max(snowHere(vP.y - PL.sea), smoothstep(0.4, 0.7, PL.clime.w))))
              : m < 0.45 ? vec3(0.36, 0.26, 0.17)
                         : vec3(0.42, 0.39, 0.35);
-    if (LUNA) c = PL.falls.w == 2 ? vec3(0.80, 0.86, 0.93) : PL.falls.w == 3 ? vec3(0.13, 0.115, 0.105) : vec3(0.24);
+    if (LUNA) c = PL.falls.w == 2 ? vec3(0.80, 0.86, 0.93)
+                    : PL.falls.w == 3 ? vec3(0.13, 0.115, 0.105)
+                    : PL.solid.x == 2 ? vec3(0.80, 0.70, 0.45)
+                    : PL.solid.x == 3 ? vec3(0.52, 0.28, 0.17)
+                    : PL.solid.x > 0  ? vec3(0.40, 0.38, 0.35)
+                                      : vec3(0.24);
     px = 0.5;  // the shadows of trees and hills; those of single dunes cost much and do not show in a puff
     float sun = sunVisible(vC.xz, vC.y, -1);
     px = 0.05;
@@ -70,7 +75,12 @@ void main() {
           (0.7 + 0.6 * h.y) / PI * (sun * 0.7 * sunVisible(vP.xz, vP.y, -1) + amb);
   if (LUNA && !water) {
     float g = dot(col, vec3(0.3, 0.6, 0.1));
-    col = PL.falls.w == 2 ? vec3(1.6, 2.0, 2.4) * g : PL.falls.w == 3 ? vec3(0.36, 0.32, 0.30) * g : vec3(g * 0.55);
+    col = PL.falls.w == 2 ? vec3(1.6, 2.0, 2.4) * g
+          : PL.falls.w == 3 ? vec3(0.36, 0.32, 0.30) * g
+          : PL.solid.x == 2 ? vec3(0.80, 0.70, 0.45) * g
+          : PL.solid.x == 3 ? vec3(0.62, 0.32, 0.18) * g
+          : PL.solid.x > 0  ? vec3(0.48, 0.46, 0.42) * g
+                            : vec3(g * 0.55);
   }
   // red hot
   if (!water && fract(vKind) > 0.3 && fract(vKind) < 0.45) { col += vec3(9.0, 2.4, 0.35) * (0.5 + 0.8 * h.y); }

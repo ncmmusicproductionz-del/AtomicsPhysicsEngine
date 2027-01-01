@@ -27,6 +27,6 @@ void main() {
     gl_Position = vec4(0.0);
     return;
   }
-  // reversed depth, no far plane
-  gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, 0.015, dot(v, pc.g.fwd)));
+  // reversed depth (near = 1 m, far = 0), no far plane
+  gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, cameraNear(), dot(v, pc.g.fwd)));
 }

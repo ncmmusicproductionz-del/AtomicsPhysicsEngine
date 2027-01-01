@@ -56,7 +56,8 @@ void Game::packPart(Globals& g) {
   const double interiorTempK = interior.sampleInterior(interiorHere, 0.0).temperatureK;
   beach.packAt.height = up;
   beach.packAt.cold = planet::body == 2 || (planet::body == 0 && (planet::clime(n).cold > 0.5 || interiorTempK < 273.15));
-  beach.packed = !wet && !inSpace && !dive.on && !(surv && surv->inCave) && planet::body != 1 && planet::body != planet::ROCK && up < 3000;
+  beach.packed = !wet && !inSpace && !dive.on && !(surv && surv->inCave) &&
+                  (planet::body == 0 || planet::body == 2 || planet::body == 3) && up < 3000;
   if (!beach.packed) return;
   // what it does itself, or does not know: our mirrors, contact shade, rays, mist and clouds
   g.opt[1][2] = g.opt[2][0] = g.opt[2][2] = g.opt[3][0] = g.opt[9][0] = 0;
@@ -205,6 +206,7 @@ int Game::footing() {
     if (planet::body == 2) return m == planet::block::M_SNOW ? S::SNOW : m == planet::block::M_GREYROCK ? S::ROCK : S::ICE;
     return m == planet::block::M_ASH ? S::GRAVEL : S::ROCK;
   }
+  if (planet::isSolid(planet::body)) return planet::hasAir(planet::body) ? S::SAND : S::ROCK;
   if (planet::body) return S::SAND;
   const planet::D3 n = under();
   const bool ice = std::fabs(beach.stateAt(1)[0] + W.datum - planet::ICE) < 0.004;
@@ -487,6 +489,36 @@ void Game::frame(double dt) {
   g.sea[2] = soak ? 1.f : 0.f;
   g.sea[3] = walls ? -light : light;
   options(g);
+  // Real Solar System: keep the camera in double heliocentric coordinates, subtract it from every body, then cast
+  // the small chart-relative vector to float for the sky and its planet billboards.
+  {
+    using sandbox::solar::Vec3d;
+    sandbox::solar::SolarSystem sys;
+    sys.setPlanetScale(solarPlanetScale);
+    const double t = beach.simTime;
+    const planet::D3 n = under();
+    planet::D3 cx, cz;
+    W.chart.axes(n, cx, cz);
+    sandbox::solar::Body home = sandbox::solar::Body::Earth;
+    switch (planet::body) {
+      case 1: home = sandbox::solar::Body::Moon; break;
+      case planet::MERCURY: home = sandbox::solar::Body::Mercury; break;
+      case planet::VENUS: home = sandbox::solar::Body::Venus; break;
+      case planet::MARS: home = sandbox::solar::Body::Mars; break;
+      case planet::PLUTO: home = sandbox::solar::Body::Pluto; break;
+      case planet::CERES: home = sandbox::solar::Body::Ceres; break;
+      case planet::ERIS: home = sandbox::solar::Body::Eris; break;
+      case planet::HAUMEA: home = sandbox::solar::Body::Haumea; break;
+      case planet::MAKEMAKE: home = sandbox::solar::Body::Makemake; break;
+      default: break;
+    }
+    const sandbox::solar::BodyState hs = sys.state(home, t);
+    const Vec3d up{ n.x, n.y, n.z }, right{ cx.x, cx.y, cx.z }, fwd{ cz.x, cz.y, cz.z };
+    const Vec3d local = up * (planet::R + double(eye.y + W.datum)) + right * double(eye.x) + fwd * double(eye.z);
+    const Vec3d cam = hs.heliocentricM + local;
+    const double arr[3] = { cam.x, cam.y, cam.z };
+    beach.setSolar(arr, cx, n, cz, t);
+  }
   picturePart(g, dt);
   diveNumbers(g);
   beach.things = 0;

@@ -16,9 +16,12 @@
 #include <vector>
 
 #include "adapter.h"
+#include "atmosphere.h"
 #include "cave_gen.h"
 #include "crafting.h"
+#include "horizons_reference.h"
 #include "edit_store.h"
+#include "enso.h"
 #include "ephemeris.h"
 #include "geology.h"
 #include "interaction.h"
@@ -33,6 +36,10 @@
 #include "recipes.h"
 #include "sandbox_file.h"
 #include "seasons.h"
+#include "sinkhole.h"
+#include "solar_system.h"
+#include "star_system.h"
+#include "surface_lod.h"
 #include "swimming.h"
 #include "tectonics.h"
 #include "trees.h"
@@ -41,6 +48,13 @@
 #include "volcanoes.h"
 #include "vortex_rings.h"
 #include "../../engine/sandbox_sink.h"
+#include "../../engine/road.h"
+#ifdef near
+#undef near
+#endif
+#ifdef far
+#undef far
+#endif
 
 namespace {
 
@@ -6098,42 +6112,53 @@ void testEphemeris() {
   check(near(fullMoon.planetSunlitFromMoon, 0.0, 1e-12), "the planet is dark as seen from a full moon");
   check(near(quarter.illuminatedFraction, 0.5, 1e-12), "a quarter moon is half illuminated");
 
-  // Lunar eclipse: planet anti-solar shadow cone
-  const double Rp = 120000.0, Rm = 31700.0, Rs = kSunRadiusM, Ds = kSunDistanceM, dMoon = 2.1e6;
+  // Real astronomical values: Earth, Moon and Sun at the mean Moon distance.
+  KeplerOrbit realMoon = moonOrbit();
+  check(near(realMoon.semiMajorAxisM, kMoonSemiMajorAxisM, 0.0) && near(realMoon.eccentricity, kMoonEccentricity, 1e-15) &&
+            near(kSunDistanceM, kAuM, 0.0),
+        "default moon orbit and sunlight use real Earth-Moon-Sun scales");
+  check(near(std::asin(kMoonRadiusM / kMoonSemiMajorAxisM), 0.0045198, 1e-6) &&
+            near(std::asin(kSunRadiusM / kSunDistanceM), 0.0046546, 1e-6),
+        "real Moon and Sun angular radii straddle each other near mean distance");
+
+  // Lunar eclipse: Earth's anti-solar shadow cone at the real Moon distance.
+  const double Rp = kEarthRadiusM, Rm = kMoonRadiusM, Rs = kSunRadiusM, Ds = kSunDistanceM, dMoon = kMoonSemiMajorAxisM;
   const Vec3 sun{ 1, 0, 0 }, moon{ -dMoon, 0, 0 };
   const ShadowCone umbra = lunarShadow(moon, sun, Rp, Rm, Rs, Ds);
   const double rPen = Rp + dMoon * (Rs + Rp) / Ds, rUmb = Rp - dMoon * (Rs - Rp) / Ds;
   check(umbra.active && near(umbra.distanceAlongAntiSunM, dMoon, 1e-6) && near(umbra.perpendicularOffsetM, 0.0, 1e-9),
-        "the anti-solar shadow axis is measured from the planet");
-  check(near(umbra.penumbraRadiusM, rPen, 1e-6) && near(umbra.umbraRadiusM, rUmb, 1e-6),
-        "penumbra and umbra radii follow the cone formulas");
+        "the anti-solar shadow axis is measured from Earth");
+  check(near(umbra.penumbraRadiusM, rPen, 1e-6) && near(umbra.umbraRadiusM, rUmb, 1e-6) && rUmb > Rm,
+        "penumbra and umbra radii follow the real Earth-Sun cone formulas");
   check(near(umbra.umbraCoverage, 1.0, 1e-12) && near(umbra.penumbraCoverage, 1.0, 1e-12),
-        "a moon on the shadow axis is fully inside the umbra");
+        "the real Moon on the shadow axis is fully inside Earth's umbra");
   const ShadowCone edge = lunarShadow({ -dMoon, rUmb + 0.5 * Rm, 0 }, sun, Rp, Rm, Rs, Ds);
   check(near(edge.umbraCoverage, 0.25, 1e-9) && edge.penumbraCoverage > 0.9,
-        "umbra coverage changes smoothly across the moon's disc");
+        "umbra coverage changes smoothly across the Moon's disc");
   const ShadowCone outside = lunarShadow({ -dMoon, rPen + Rm + 1.0, 0 }, sun, Rp, Rm, Rs, Ds);
   check(outside.umbraCoverage == 0.0 && outside.penumbraCoverage == 0.0,
-        "a moon outside the penumbra receives full sunlight");
+        "a Moon outside the penumbra receives full sunlight");
   check(!lunarShadow({ dMoon, 0, 0 }, sun, Rp, Rm, Rs, Ds).active,
-        "there is no lunar eclipse on the sunward side of the planet");
+        "there is no lunar eclipse on the sunward side of Earth");
 
-  // Solar eclipse: total near perigee, annular near apogee, partial off axis
-  const SolarEclipse total = solarEclipse({ 0, 0, 0 }, { 1.9e6, 0, 0 }, sun, Rm, Rs, Ds);
+  // Solar eclipse: total near lunar perigee, annular near apogee, partial off axis.
+  const double dPerigee = kMoonSemiMajorAxisM * (1.0 - kMoonEccentricity);
+  const double dApogee = kMoonSemiMajorAxisM * (1.0 + kMoonEccentricity);
+  const SolarEclipse total = solarEclipse({ 0, 0, 0 }, { dPerigee, 0, 0 }, sun, Rm, Rs, Ds);
   check(total.total && near(total.totalFactor, 1.0, 1e-9) && near(total.coverage, 1.0, 1e-9),
-        "a near supermoon covers the sun completely");
-  const SolarEclipse annular = solarEclipse({ 0, 0, 0 }, { 2.23e6, 0, 0 }, sun, Rm, Rs, Ds);
-  const double areaRatio = (std::asin(Rm / 2.23e6) / std::asin(Rs / Ds));
+        "the real Moon at perigee covers the Sun completely");
+  const SolarEclipse annular = solarEclipse({ 0, 0, 0 }, { dApogee, 0, 0 }, sun, Rm, Rs, Ds);
+  const double areaRatio = (std::asin(Rm / dApogee) / std::asin(Rs / Ds));
   check(annular.annular && near(annular.annularFactor, 1.0, 1e-9) &&
             near(annular.coverage, areaRatio * areaRatio, 0.01),
-        "a near micromoon leaves the sun's ring of fire");
-  const double dm = 2.1e6, sep = 0.5 * (std::asin(Rm / dm) + std::asin(Rs / Ds));
+        "the real Moon at apogee leaves the Sun's ring of fire");
+  const double dm = kMoonSemiMajorAxisM, sep = 0.5 * (std::asin(Rm / dm) + std::asin(Rs / Ds));
   const SolarEclipse partial =
       solarEclipse({ 0, 0, 0 }, { dm * std::cos(sep), dm * std::sin(sep), 0 }, sun, Rm, Rs, Ds);
   check(!partial.total && !partial.annular && partial.coverage > 0.15 && partial.coverage < 0.85,
-        "an off-axis moon makes a partial solar eclipse");
+        "an off-axis real Moon makes a partial solar eclipse");
   check(solarEclipse({ 0, 0, 0 }, { -dm, 0, 0 }, sun, Rm, Rs, Ds).coverage == 0.0,
-        "there is no solar eclipse when the moon is opposite the sun");
+        "there is no solar eclipse when the Moon is opposite the Sun");
 }
 
 void testSeasons() {
@@ -8812,6 +8837,263 @@ void testPlateEvolution() {
   check(still, "with evolution interval 0 the plate mosaic and fault layout stay fixed");
 }
 
+void testEarthScalePlanet() {
+  using namespace sandbox;
+  constexpr double Pi = 3.14159265358979323846;
+  const double radii[3] = { 120000.0, 600000.0, 6371000.0 };
+  RadiusWorld worlds[3] = { RadiusWorld(radii[0], 0), RadiusWorld(radii[1], 0), RadiusWorld(radii[2], 0) };
+  PlanetaryInterior interiors[3] = { PlanetaryInterior(worlds[0], InteriorMode::EarthAnalogue),
+                                     PlanetaryInterior(worlds[1], InteriorMode::EarthAnalogue),
+                                     PlanetaryInterior(worlds[2], InteriorMode::EarthAnalogue) };
+  const D3 direction = dir3(0.52, -0.31, 0.79);
+
+  // 1. Interior scaling on s120, s600 and Earth: normalized depth, finite state and dimensionless groups.
+  bool allFinite = true, xInvariant = true;
+  for (int r = 0; r < 3; r++) {
+    const double R = interiors[r].radiusM();
+    for (int k = 0; k <= 20; k++) {
+      const double x = static_cast<double>(k) / 20.0;
+      const InteriorSample s = interiors[r].sampleInterior(direction, R * (1.0 - x));
+      if (!std::isfinite(s.densityKgM3) || !std::isfinite(s.pressurePa) || !std::isfinite(s.gravityMps2) ||
+          !std::isfinite(s.temperatureK) || !std::isfinite(s.meltFraction) || !std::isfinite(s.radiusM) ||
+          !std::isfinite(s.normalizedRadius)) {
+        allFinite = false;
+      }
+      if (std::fabs(s.normalizedRadius - x) > 1e-12 || std::fabs(s.radiusM / R - x) > 1e-12) xInvariant = false;
+    }
+  }
+  check(allFinite, "s120, s600 and Earth-radius interiors stay finite at every normalized depth");
+  check(xInvariant, "x = depth / R_p and radiusM / R_p are invariant on s120, s600 and Earth");
+  const InteriorSample mid[3] = { interiors[0].sampleInterior(direction, 0.55 * interiors[0].radiusM()),
+                                  interiors[1].sampleInterior(direction, 0.55 * interiors[1].radiusM()),
+                                  interiors[2].sampleInterior(direction, 0.55 * interiors[2].radiusM()) };
+  bool localInvariant = true, groupInvariant = true;
+  for (int r = 1; r < 3; r++) {
+    if (!near(mid[r].pressurePa, mid[0].pressurePa, 1e-6) || !near(mid[r].temperatureK, mid[0].temperatureK, 1e-9) ||
+        !near(mid[r].gravityMps2, mid[0].gravityMps2, 1e-9) || !near(mid[r].densityKgM3, mid[0].densityKgM3, 1e-9))
+      localInvariant = false;
+    const double solverR0 = radii[0] * interiors[0].earthAnalogueScale();
+    const double solverRr = radii[r] * interiors[r].earthAnalogueScale();
+    const double group0 = mid[0].pressurePa / (mid[0].densityKgM3 * mid[0].gravityMps2 * solverR0);
+    const double groupr = mid[r].pressurePa / (mid[r].densityKgM3 * mid[r].gravityMps2 * solverRr);
+    if (!std::isfinite(groupr) || !near(groupr, group0, 1e-12)) groupInvariant = false;
+  }
+  check(localInvariant, "Earth-analogue interior state matches at the same x on s120, s600 and Earth");
+  check(groupInvariant, "P / (rho g R) stays invariant across the three radii on the interior solver scale");
+  PlanetaryInterior earthPhysical(worlds[2], InteriorMode::Physical);
+  bool physicalFinite = true;
+  for (int k = 0; k <= 20; k++) {
+    const double x = static_cast<double>(k) / 20.0;
+    const InteriorSample s = earthPhysical.sampleInterior(direction, earthPhysical.radiusM() * (1.0 - x));
+    if (!std::isfinite(s.pressurePa) || !std::isfinite(s.gravityMps2) || !std::isfinite(s.densityKgM3) ||
+        !std::isfinite(s.temperatureK) || s.pressurePa < 0.0 || s.densityKgM3 < 0.0)
+      physicalFinite = false;
+  }
+  check(physicalFinite, "Physical interior at Earth radius has no NaN, inf or overflow");
+
+  // 2. Double-precision horizon culling from orbit.
+  const double R = radii[2];
+  const double orbitAltitude = 400000.0;
+  const double thetaExpected = std::acos(R / (R + orbitAltitude));
+  const double theta = horizonAngleRad(R, orbitAltitude);
+  check(std::isfinite(theta) && near(theta, thetaExpected, 1e-12) &&
+            horizonAngleRad(R, 0.0) == 0.0 && horizonAngleRad(R, -50.0) == 0.0,
+        "horizon dip theta_h = acos(R_p / (R_p + h)) is double precision and finite");
+  const Vec3d orbitCam{ 0.0, 0.0, R + orbitAltitude };
+  const Vec3d up{ 0.0, 0.0, 1.0 };
+  const Vec3d nearSide{ std::sin(theta - 0.02), 0.0, std::cos(theta - 0.02) };
+  const Vec3d farSide{ std::sin(theta + 0.02), 0.0, std::cos(theta + 0.02) };
+  const Vec3d backSide{ 0.0, 0.0, -1.0 };
+  check(!cullByHorizon(orbitCam, R, up) && !cullByHorizon(orbitCam, R, nearSide) &&
+            cullByHorizon(orbitCam, R, farSide) && cullByHorizon(orbitCam, R, backSide),
+        "double horizon culling keeps the near cap and rejects tiles beyond the limb from orbit");
+  check(!horizonCullFromOrbit(R, orbitAltitude, up, nearSide) &&
+            horizonCullFromOrbit(R, orbitAltitude, up, farSide),
+        "orbit horizon helper uses the same limb angle");
+
+  // 3. On-demand surface tiles: fine near the foot, coarse in orbit, no back-side tiles.
+  CameraLodSettings groundSettings;
+  groundSettings.maxTiles = 384;
+  groundSettings.useViewCone = false;
+  const Vec3d groundCam{ 0.0, 0.0, R + 1.7 };
+  const std::vector<SurfaceTile> groundTiles =
+      selectVisibleSurfaceTiles(worlds[2], groundCam, { 1.0, 0.0, 0.0 }, groundSettings);
+  double finestSize = 1.0e30;
+  int finestLevel = 0;
+  bool onDemandOk = !groundTiles.empty() && groundTiles.size() <= groundSettings.maxTiles;
+  for (const SurfaceTile& t : groundTiles) {
+    if (t.sizeM < finestSize) finestSize = t.sizeM;
+    finestLevel = std::max(finestLevel, t.key.level);
+    if (cullByHorizon(groundCam, R, t.centerDir, t.angularRadiusRad + 1e-9)) onDemandOk = false;
+    if (!std::isfinite(t.sizeM) || !(t.morph >= 0.0 && t.morph <= 1.0)) onDemandOk = false;
+  }
+  check(onDemandOk && finestLevel >= 12 && finestSize < 100.0,
+        "ground tiles refine on demand near the camera with a small on-demand budget");
+  CameraLodSettings orbitSettings;
+  orbitSettings.maxTiles = 64;
+  const std::vector<SurfaceTile> orbitTiles =
+      selectVisibleSurfaceTiles(worlds[2], orbitCam, { 0.0, 0.0, -1.0 }, orbitSettings);
+  bool orbitOk = !orbitTiles.empty() && orbitTiles.size() <= orbitSettings.maxTiles;
+  int orbitFinest = 0;
+  for (const SurfaceTile& t : orbitTiles) {
+    orbitFinest = std::max(orbitFinest, t.key.level);
+    if (cullByHorizon(orbitCam, R, t.centerDir, t.angularRadiusRad + 1e-9)) orbitOk = false;
+    if (dot3(t.centerDir, up) <= 0.0) orbitOk = false;
+  }
+  double orbitCoarsestSize = 1.0e30;
+  for (const SurfaceTile& t : orbitTiles) orbitCoarsestSize = std::min(orbitCoarsestSize, t.sizeM);
+  check(orbitOk && orbitFinest < finestLevel && orbitCoarsestSize > finestSize,
+        "orbit tiles stay coarse and horizon-culled while ground tiles refine on demand");
+  check(near(lodMorphWeight(4, 8, 10.0, 10.0), 1.0, 1e-12) &&
+            lodMorphWeight(4, 8, 1000.0, 10.0) == 0.0,
+        "continuous LOD morph weight is 1 near and 0 beyond the morph band");
+  const Vec3d morphMid = morphPoint({ 0, 0, 0 }, { 10, 0, 0 }, 0.5);
+  check(near(morphMid.x, 5.0, 1e-12), "LOD morph blends a coarse and a fine point continuously");
+
+  // 4. Relative-to-eye subtracts in double before the 32-bit float cast; ENU hazard math round-trips.
+  const Vec3d camD{ R + 0.123456, 0.0, 0.0 };
+  const Vec3d worldD{ camD.x + 0.123456, camD.y + 2.0, camD.z - 3.0 };
+  float rel[3];
+  relativeToEye(camD, worldD, rel);
+  const float rawX = static_cast<float>(worldD.x);
+  const float rawCamX = static_cast<float>(camD.x);
+  check(near(rel[0], 0.123456f, 1e-4) && near(rel[1], 2.0, 1e-4) && near(rel[2], -3.0, 1e-4) &&
+            std::fabs((worldD.x - camD.x) - rel[0]) < 1e-4 &&
+            std::fabs(std::fabs(rawX - rawCamX) - 0.123456f) > 0.1f,
+        "relative-to-eye keeps sub-metre precision at Earth radius after the float cast");
+  const PlanetAnchor hazardAnchor{ 0.0, 0.0, 1.0, 12.0 };
+  const EnuFrame enu = EnuFrame::at(worlds[2], hazardAnchor);
+  const Vec3d localEnu{ 15.0, -8.0, 4.0 };
+  const Vec3d roundTrip = enu.toEnu(enu.fromEnu(localEnu));
+  check(near(roundTrip.x, 15.0, 1e-8) && near(roundTrip.y, -8.0, 1e-8) && near(roundTrip.z, 4.0, 1e-8) &&
+            near(dot3(enu.east, enu.north), 0.0, 1e-12) && near(dot3(enu.up, enu.east), 0.0, 1e-12),
+        "local hazard math runs in a double East-North-Up frame");
+
+  // 5. Sparse local hazards stay in physical metres, overlap only active tiles and fade to zero when sub-pixel.
+  LocalHazardFeature sink = makeLocalHazardFeature(worlds[2], 1, LocalHazardKind::Sinkhole, hazardAnchor, 5000.0, 15.0);
+  check(sink.radiusM == MaxSinkholeRadiusM && sink.radiusM <= 20.0 && sink.depthM == 15.0,
+        "a 20 m sinkhole cap prevents local hazards from inflating with the planet radius");
+  const SurfaceTileKey centerTile{ 4, 18, (1 << 17), (1 << 17) };
+  check(featureOverlapsTile(worlds[2], sink, centerTile), "a sinkhole overlaps the tile that contains it");
+  const SurfaceTileKey farTile{ 5, 18, (1 << 17), (1 << 17) };
+  check(!featureOverlapsTile(worlds[2], sink, farTile), "a sinkhole does not overlap a tile on the far side of Earth");
+  const Vec3d sinkPoint = enu.originM;
+  const double deltaCenter = featureHeightDeltaM(worlds[2], sink, sinkPoint);
+  const double deltaFar = featureHeightDeltaM(worlds[2], sink, enu.fromEnu({ 500.0, 0.0, 0.0 }));
+  check(near(deltaCenter, -15.0, 1e-9) && deltaFar == 0.0,
+        "sinkhole height is evaluated locally in ENU and bounded to its 20 m radius");
+  SurfaceTileMesh tileMesh = buildSurfaceTileMesh(worlds[2], centerTile, 8, groundCam, { sink }, 0.5);
+  check(tileMesh.hasSkirt && tileMesh.skirtDepthM == 0.5 &&
+            tileMesh.vertices.size() == static_cast<std::size_t>(9 * 9 + 9 * 4) && !tileMesh.indices.empty(),
+        "tile mesh adds edge skirts to hide LOD cracks and stores relative-to-eye float vertices");
+  bool meshFinite = true;
+  for (const RelativeVertex& v : tileMesh.vertices)
+    if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z)) meshFinite = false;
+  check(meshFinite, "all relative-to-eye tile vertices are finite floats");
+  const double nearFade = hazardScreenFade(40.0, 100.0, 1.0, 1080.0);
+  const double orbitFade = hazardScreenFade(40.0, orbitAltitude, 1.0, 1080.0);
+  check(nearFade > 0.99 && orbitFade == 0.0 &&
+            projectedDiameterPx(40.0, orbitAltitude, 1.0, 1080.0) < 1.0,
+        "sub-pixel hazards fade out to zero from orbit");
+
+  // 6. Reversed-Z depth (near = 1, far = 0) with altitude-scaled near distance.
+  const ReversedZRange z0 = reversedZRangeForAltitude(0.0);
+  const ReversedZRange zAlt = reversedZRangeForAltitude(orbitAltitude);
+  check(z0.nearM == 1.0 && z0.farM == 0.0 && zAlt.nearM > 1.0 && std::isfinite(zAlt.nearM) && zAlt.farM == 0.0 &&
+            cameraNearDistanceM(0.0) == 1.0 && cameraNearDistanceM(orbitAltitude) > cameraNearDistanceM(1000.0),
+        "reversed-Z uses near = 1 and far = 0 with a gently altitude-scaled near distance");
+  const float dNear = reversedZDepth(1.0, 1.0);
+  const float dMid = reversedZDepth(10.0, 1.0);
+  const float dFar = reversedZDepth(1.0e9, 1.0);
+  check(dNear == 1.0f && dMid == 0.1f && dFar >= 0.0f && dFar < 1e-6f &&
+            std::isfinite(reversedZDepth(std::numeric_limits<double>::infinity(), 1.0)),
+        "reversed-Z 32-bit float depth is 1 at near, 0 at infinity and always finite");
+
+  // 7. Rayleigh + Mie scattering continues from the surface to vacuum.
+  const AtmosphereModel earthAir = atmosphereForRadius(R);
+  check(near(earthAir.topAltitudeM, 100000.0, 1e-6) &&
+            atmosphereTopRadiusM(earthAir) > R && earthAir.rayleighScaleHeightM == 8000.0 &&
+            earthAir.mieScaleHeightM == 1200.0,
+        "Earth atmosphere uses a 100 km top with 8 km Rayleigh and 1.2 km Mie scale heights");
+  const AtmosphereModel smallAir = atmosphereForRadius(600000.0);
+  check(near(smallAir.topAltitudeM, 12000.0, 1e-6) && near(smallAir.rayleighScaleHeightM, 1600.0, 1e-6),
+        "small 600 km worlds keep their thin atmosphere shell");
+  const Vec3d surfaceOrigin{ 0.0, 0.0, R };
+  const Vec3d upDir{ 0.0, 0.0, 1.0 };
+  const AtmosphereResult surfaceAir = scatterAtmosphere(earthAir, surfaceOrigin, upDir, upDir);
+  check(surfaceAir.throughAtmosphere && !surfaceAir.fromVacuum && surfaceAir.opticalDepthRayleigh > 0.0 &&
+            surfaceAir.inScatter.z > surfaceAir.inScatter.x && surfaceAir.inScatter.x >= 0.0 &&
+            surfaceAir.transmittance.x > 0.0 && surfaceAir.transmittance.x <= 1.0 &&
+            std::isfinite(surfaceAir.inScatter.x) && std::isfinite(surfaceAir.inScatter.z),
+        "atmospheric scattering from the surface is finite, blue-weighted and attenuates through the shell");
+  const Vec3d vacuumOrigin{ 0.0, 0.0, R + orbitAltitude };
+  const AtmosphereResult outToSpace = scatterAtmosphere(earthAir, vacuumOrigin, upDir, upDir);
+  check(outToSpace.fromVacuum && !outToSpace.throughAtmosphere && outToSpace.transmittance.x == 1.0 &&
+            outToSpace.inScatter.x == 0.0 && outToSpace.inScatter.z == 0.0,
+        "a ray from vacuum away from the planet adds no atmosphere");
+  const Vec3d downDir{ 0.0, 0.0, -1.0 };
+  const AtmosphereResult downFromOrbit = scatterAtmosphere(earthAir, vacuumOrigin, downDir, downDir);
+  check(downFromOrbit.fromVacuum && downFromOrbit.throughAtmosphere &&
+            std::isfinite(downFromOrbit.inScatter.x) && std::isfinite(downFromOrbit.inScatter.z) &&
+            downFromOrbit.transmittance.x <= 1.0 && downFromOrbit.transmittance.x > 0.0 &&
+            near(planetSurfaceDistanceM(earthAir, vacuumOrigin, downDir), orbitAltitude, 1.0),
+        "a ray from vacuum into the atmosphere integrates the same Rayleigh + Mie shell");
+
+  // 8. Meter-bounded local hazards at Earth radius (soil, landslides, liquefaction, vortex rings).
+  PlanetaryInterior earthInterior(worlds[2], InteriorMode::EarthAnalogue);
+  LandslideParams lp;
+  LandslideModel slide(earthInterior, worlds[2], lp);
+  LandslideState ls = slide.makeState(direction);
+  check(ls.thicknessM > 0.0 && ls.thicknessM <= MaxSoilThicknessM && ls.thicknessM <= lp.maxThicknessM,
+        "soil thickness H stays capped at 100 m at Earth radius");
+  slide.refresh(ls, 0.5, true);
+  const double moved = slide.applyEarthquake(ls, 9.0, 0.05 * R, 0.5, true);
+  check(std::isfinite(moved) && ls.displacementM <= lp.maxDisplacementM + 1e-9 &&
+            ls.runoutM <= lp.maxRunoutM + 1e-9 && std::isfinite(ls.runoutM) && std::isfinite(ls.depositThicknessM),
+        "landslide displacement and runout stay within physical metre caps on Earth");
+  LiquefactionParams liqP;
+  LiquefactionModel liq(earthInterior, liqP);
+  LiquefactionInput liqIn;
+  liqIn.depthM = 10.0;
+  liqIn.layerThicknessM = 100000.0;
+  liqIn.waterHeightM = 100000.0;
+  liqIn.relativeDensity = 0.4;
+  liqIn.finesFraction = 0.05;
+  LiquefactionState liqState = liq.makeState(liqIn);
+  check(liqState.input.layerThicknessM <= liqP.maxLayerThicknessM &&
+            liqState.input.waterHeightM <= liqP.maxLayerThicknessM && liq.eligibility(liqState).eligible &&
+            std::isfinite(liqState.factorOfSafetyLiq),
+        "liquefaction layer thickness is capped in metres and the 1-20 m zone stays physical at Earth radius");
+  VortexRingParams ringP;
+  VortexRingSystem rings(earthInterior, 7, ringP);
+  VolcanoVent vent;
+  vent.kind = VolcanoKind::Shield;
+  vent.radiusFrac = 0.06;
+  vent.craterFrac = 0.10;
+  vent.heightFrac = 0.01;
+  vent.center = direction;
+  const double ventR = ringP.ventRadiusOfCrater * vent.craterFrac * vent.radiusFrac * R;
+  VolcanoEruption eruption;
+  eruption.vent = 0;
+  eruption.kind = VolcanoKind::Shield;
+  eruption.style = EruptionStyle::Effusive;
+  eruption.center = direction;
+  eruption.volumeM3 = 4.0 * 2.0 * ventR * Pi * ventR * ventR / ringP.slugGasFraction;
+  eruption.viscosityPaS = 100.0;
+  eruption.sourceTemperatureK = 1300.0;
+  eruption.gasFraction = 0.1;
+  check(rings.spawnFromEruption(eruption, vent),
+        "the same formation-number pulse still spawns a ring on Earth");
+  if (rings.ringCount() > 0) {
+    const VortexRing& ring = rings.ring(0);
+    check(ring.ventRadiusM <= ringP.maxVentRadiusM && ring.majorRadiusM <= ringP.initialRadiusOfVent * ringP.maxVentRadiusM + 1e-9 &&
+              ring.startAltitudeM <= ringP.maxStartAltitudeM && rings.maxClimbMeters() <= ringP.maxClimbM,
+          "vortex ring vent, radius, rim height and climb stay in physical metres on Earth");
+  } else {
+    check(false, "vortex ring spawns for the Earth meter-bounded check");
+  }
+}
+
 void testSwimming() {
   using namespace sandbox;
   constexpr double Pi = 3.14159265358979323846;
@@ -8914,6 +9196,931 @@ void testSwimming() {
 
 }  // namespace
 
+void testStarSystemsAndVacuum() {
+  using namespace sandbox::astro;
+  check(AU == 149597870700.0, "SI astronomical unit is exact");
+  check(LY == 9.4607304725808e15 && PC == 3.0856775814913673e16, "SI light-year and parsec constants");
+  check(G == 6.67430e-11 && C == 299792458.0 && SIGMA_SB == 5.670374419e-8, "exact G, c and Stefan-Boltzmann constants");
+
+  const auto orbit = [](double a, double e, double M0) {
+    OrbitElements o;
+    o.semiMajorAxisM = a;
+    o.eccentricity = e;
+    o.meanAnomalyAtEpochRad = M0;
+    return o;
+  };
+  // 1. Compact M-dwarf system.
+  {
+    StarSystem s;
+    s.name = "M dwarf";
+    const double M = 0.20 * SOLAR_MASS_KG, R = 0.25 * SOLAR_RADIUS_M, T = 3200.0;
+    const int star = s.addStar("M dwarf", M, R, T);
+    const double a = 0.05 * AU, Mp = 3.0e24;
+    const int planet = s.addPlanet(star, "b", Mp, 4.0e6, orbit(a, 0.05, 0.4), 0.3, 150000.0);
+    const double L = stefanBoltzmannLuminosityW(R, T);
+    check(near(s.luminosityW(star), L, L * 1e-12) && L > 0.0 && std::isfinite(L), "M dwarf luminosity from Stefan-Boltzmann");
+    const double n = meanMotionRadS(M, Mp, a);
+    check(near(n, std::sqrt(G * (M + Mp) / (a * a * a)), n * 1e-12), "Kepler mean motion uses both masses");
+    const double P = keplerPeriodS(M, Mp, a);
+    check(near(P, 2.0 * PI / n, 1e-6), "Kepler period is 2*pi/n");
+    const double t2 = P;
+    const Vec3d r0 = s.positionM(planet, 0.0), r1 = s.positionM(planet, t2);
+    check(vlen(vsub(r1, r0)) < 2.0e5 && std::isfinite(r1.x), "M dwarf planet returns after one period");
+    const double hill = hillRadiusM(a, 0.05, Mp, M);
+    check(hill > 0.0 && near(s.hillRadiusM(planet), hill, hill * 1e-12), "Hill radius matches a*(1-e)*cbrt(M/(3Mp))");
+    check(s.sanitizeOrbits() == false && s.orbitsValid(), "a safely spaced M-dwarf planet passes orbit validation");
+    const int moon = s.addMoon(planet, "moon", 4.0e22, 1.0e6, orbit(5.0e7, 0.0, 0.0));
+    const int ring = s.addRing(planet, "ring", 5.0e6, 8.0e6);
+    const double roche = s.rocheLimitM(planet, moon);
+    check(s.sanitizeOrbits() && s.orbitsValid(), "moons and rings inside the Roche limit are moved outside");
+    check(s.bodies[moon].orbit.semiMajorAxisM > roche, "sanitized moon orbit is beyond the Roche limit");
+    check(s.bodies[ring].orbit.semiMajorAxisM > s.bodies[planet].radiusM, "sanitized ring is outside the planet");
+  }
+
+  // 2. Solar analogue.
+  {
+    StarSystem s;
+    const double M = SOLAR_MASS_KG, R = SOLAR_RADIUS_M, T = 5772.0;
+    const int sun = s.addStar("Sun", M, R, T);
+    const double L = stefanBoltzmannLuminosityW(R, T);
+    check(near(L, 3.828e26, 2.0e24), "Solar analogue luminosity is about 3.83e26 W");
+    const double a = AU, Me = 5.972e24;
+    const double P = keplerPeriodS(M, Me, a) / 86400.0;
+    check(P > 365.0 && P < 366.0, "Earth-like orbit has a one-year period");
+    const int earth = s.addPlanet(sun, "Earth", Me, 6.378137e6, orbit(a, 0.016709, 0.0), 0.3, 120000.0);
+    const double d1 = vlen(vsub(s.positionM(earth, 0.0), s.positionM(sun, 0.0)));
+    const double f1 = s.apparentState(sun, s.positionM(earth, 0.0), 0.0).apparentFluxWm2;
+    const double f2 = s.apparentState(sun, vmul(s.positionM(sun, 0.0), 1.0) + Vec3d{ 2.0 * d1, 0, 0 }, 0.0).apparentFluxWm2;
+    check(near(f1, f2 * 4.0, f2 * 4.0 * 1e-9), "inverse-square stellar flux falls by four at twice the distance");
+    check(near(f1, L / (4.0 * PI * d1 * d1), (L / (4.0 * PI * d1 * d1)) * 1e-12), "stellar flux is L/(4*pi*d^2)");
+    const double delay = s.apparentState(sun, Vec3d{ AU, 0, 0 }, 0.0).lightDelayS;
+    check(near(delay, AU / C, 1e-6), "one AU of sunlight is delayed by exactly AU/c");
+    check(delay / 60.0 > 8.31 && delay / 60.0 < 8.33, "one AU light delay is about 8.32 minutes");
+    check(near(lightTravelTimeS(AU), AU / C, 0.0), "lightTravelTimeS uses exact c");
+    const double fsum = s.totalStarFluxWm2(Vec3d{ 0, 0, 0 }, 0.0);
+    check(near(fsum, s.apparentState(sun, Vec3d{ 0, 0, 0 }, 0.0).apparentFluxWm2, 1e-9), "total star flux includes the star");
+    const MediumSample vac = s.mediumAt(Vec3d{ 2.0 * AU, 0, 0 }, 0.0);
+    check(!vac.inAtmosphere && vac.rayleigh == 0.0 && vac.mie == 0.0 && vac.extinctionTau == 0.0 &&
+              vac.distanceFog == 0.0 && vac.dragDensity == 0.0 && vac.soundSpeedMps == 0.0,
+          "vacuum has zero scattering, fog, extinction, drag and sound");
+    const MediumSample dust = s.mediumAt(Vec3d{ 2.0 * AU, 0, 0 }, 0.0, 0.35);
+    check(near(dust.extinctionTau, 0.35, 1e-15) && dust.rayleigh == 0.0 && dust.dragDensity == 0.0,
+          "vacuum extinction is only explicit dust tau");
+  }
+
+  // 3. Wide red supergiant / binary system, including a 2e12 m radius star.
+  {
+    StarSystem s;
+    const double R = 2.0e12, R2 = 1.5e12;
+    const int a = s.addStar("Supergiant", 20.0 * SOLAR_MASS_KG, R, 3500.0);
+    const int b = s.addStar("Companion", 10.0 * SOLAR_MASS_KG, R2, 4200.0);
+    const double sep = 50.0 * AU;
+    check(s.addBinaryStar(a, b, orbit(sep, 0.2, 0.0)) == 0, "binary pair added");
+    check(s.orbitsValid(), "supergiant binary separation clears both stars and the Roche limit");
+    check(s.bodies[a].radiusM >= 2.0e12 && s.luminosityW(a) > 0.0 && std::isfinite(s.luminosityW(a)),
+          "supergiant radius at least 2e12 m is supported");
+    const double Lb = stefanBoltzmannLuminosityW(R2, 4200.0);
+    check(near(s.luminosityW(b), Lb, Lb * 1e-12), "companion luminosity uses its own radius and temperature");
+    const double pb = keplerPeriodS(20.0 * SOLAR_MASS_KG, 10.0 * SOLAR_MASS_KG, sep);
+    const double bary = vlen(s.barycentreM(0.0));
+    check(bary < 1.0 && std::isfinite(bary), "barycentric binary positions balance at the centre of mass");
+    const Vec3d a0 = s.positionM(a, 0.0), b0 = s.positionM(b, 0.0);
+    const Vec3d a1 = s.positionM(a, pb), b1 = s.positionM(b, pb);
+    check(vlen(vsub(a1, a0)) < 5.0e5 && vlen(vsub(b1, b0)) < 5.0e5, "binary pair returns after its Kepler period");
+    check(near(vlen(vsub(b0, a0)), sep * (1.0 - 0.2), 1.0), "binary separation follows its eccentric orbit");
+    const Vec3d observer{ 120.0 * AU, 0, 0 };
+    const std::vector<Eclipse> ec = s.eclipses(observer, 0.0);
+    bool found = false;
+    for (const Eclipse& e : ec)
+      if (e.star == a && e.occluder == b && e.coverage > 0.0 && e.umbra >= 0.0 && e.penumbra >= 0.0 &&
+          std::isfinite(e.coverage))
+        found = true;
+    check(found, "binary eclipse geometry gives a finite occlusion for the first star");
+  }
+
+  // 4. Four light-year background star: exact retarded delay and no distance cutoff.
+  {
+    StarSystem s;
+    s.addStar("Sun", SOLAR_MASS_KG, SOLAR_RADIUS_M, 5772.0);
+    const Vec3d p{ 4.24 * LY, 0, 0 };
+    BackgroundStar bg{ p, stefanBoltzmannLuminosityW(SOLAR_RADIUS_M, 5772.0), SOLAR_RADIUS_M, 5772.0 };
+    const auto states = s.apparentStates(Vec3d{ 0, 0, 0 }, 0.0, { bg });
+    const BodyState& far = states.back();
+    check(near(far.lightDelayS, 4.24 * YEAR_S, 4.24 * 365.25 * 86400.0 * 1e-9), "4.24 ly light delay is about 4.24 years");
+    check(far.lightDelayS > 4.0 * YEAR_S && far.lightDelayS < 4.5 * YEAR_S, "4.24 ly delay is in years");
+    const double expectedFlux = bg.luminosityW / (4.0 * PI * vlen(vsub(p, Vec3d{ 0, 0, 0 })) * vlen(vsub(p, Vec3d{ 0, 0, 0 })));
+    check(near(far.apparentFluxWm2, expectedFlux, expectedFlux * 1e-12) && far.apparentFluxWm2 > 0.0,
+          "background star flux has no cutoff and is inverse-square");
+    const double total = s.totalStarFluxWm2(Vec3d{ AU, 0, 0 }, 0.0, { bg });
+    check(total > far.apparentFluxWm2 && std::isfinite(total), "total flux sums background and local stars");
+    const Rgb cool = blackbodyRgb(3000.0), hot = blackbodyRgb(12000.0);
+    check(cool.r > cool.b && hot.b > hot.r && cool.r >= 0.99 && hot.b >= 0.99, "blackbody chromaticity follows temperature");
+    check(far.angularRadiusRad > 0.0 && far.angularRadiusRad < 1e-6, "geometric angular radius uses asin(R/d)");
+    const double theta = std::asin(std::clamp(SOLAR_RADIUS_M / (4.24 * LY), 0.0, 1.0));
+    check(near(far.angularRadiusRad, theta, 1e-15), "resolved angular radius matches asin(R/d)");
+  }
+
+  // 5. Interstellar cell + local double offsets keep nearby differences exact.
+  {
+    InterstellarCoord a;
+    a.cellX = 268000;  // about 4.24 ly with one-AU cells
+    a.cellY = 126000;
+    a.cellZ = -63000;
+    a.localOffsetM = { 1234.5, 7.25, 0.125 };
+    InterstellarCoord b = a;
+    b.localOffsetM.x += 1.0;
+    const Vec3d rel = interstellarRelativeM(b, a);
+    check(near(rel.x, 1.0, 1e-12), "interstellar local offsets keep metre differences");
+    check(std::fabs(a.localOffsetM.x) < INTERSTELLAR_CELL_M && std::isfinite(a.localOffsetM.x), "interstellar local offset stays in its cell");
+    const InterstellarCoord c = interstellarFromPosition(interstellarBarycentric(a));
+    check(c.cellX == a.cellX && vlen(interstellarRelativeM(c, a)) < 32.0,
+          "interstellar coordinate keeps its cell and local offset");
+  }
+}
+
+void testRoadLaneRules() {
+  const planet::Chart chart = planet::Chart::of(planet::D3{ 0, 1, 0 });
+  auto addStraight = [](road::RoadNetwork& net, int a, int b) {
+    const road::V2 p0 = net.nodes[size_t(a)].p, p1 = net.nodes[size_t(b)].p;
+    return net.addSegment(a, b, p0 + (p1 - p0) * (1.0 / 3.0), p0 + (p1 - p0) * (2.0 / 3.0), 3.5, 0.10, 1.5, -1);
+  };
+
+  // turn classification and mask bits
+  check(road::classifyTurn({ 1, 0 }, { 1, 0 }) == road::kTurnStraight, "turn classification: straight");
+  check(road::classifyTurn({ 1, 0 }, { 0, 1 }) == road::kTurnLeft, "turn classification: left");
+  check(road::classifyTurn({ 1, 0 }, { 0, -1 }) == road::kTurnRight, "turn classification: right");
+  check(road::classifyTurn({ 1, 0 }, { -1, 0 }) == road::kTurnUturn, "turn classification: U-turn");
+
+  // T junction: auto masks follow the available arms and keep U-turns off at non-terminal nodes
+  road::RoadNetwork t;
+  t.chart = chart;
+  const int west = t.addNode({ -20, 0 }, 0.0);
+  const int mid = t.addNode({ 0, 0 }, 0.0);
+  const int east = t.addNode({ 20, 0 }, 0.0);
+  const int north = t.addNode({ 0, 20 }, 0.0);
+  const int segW = addStraight(t, west, mid);
+  const int segE = addStraight(t, mid, east);
+  const int segN = addStraight(t, mid, north);
+  t.build();
+  check(t.segs[size_t(segW)].lanes.size() == 2 && t.segs[size_t(segW)].lanes[0].dir == 1 &&
+            t.segs[size_t(segW)].lanes[1].dir == -1 &&
+            near(t.segs[size_t(segW)].lanes[0].w, -1.75) && near(t.segs[size_t(segW)].lanes[1].w, 1.75),
+        "existing two-lane layout and offsets are preserved");
+  check(t.laneTurns(mid, segW, 0) == (road::kTurnLeft | road::kTurnStraight),
+        "T junction west approach auto allows left and straight, not U-turn");
+  check(t.laneTurns(mid, segE, 1) == (road::kTurnStraight | road::kTurnRight),
+        "T junction east approach auto allows straight and right");
+  check(t.laneTurns(mid, segN, 1) == (road::kTurnLeft | road::kTurnRight),
+        "T junction north approach auto allows left and right");
+  check(t.feasibleTurns(mid, segW, 0) == (road::kTurnLeft | road::kTurnStraight | road::kTurnUturn),
+        "feasible turns include the available U-turn geometry");
+
+  // explicit lane rules intersect feasible geometry and respect the node U-turn policy
+  check(t.setLaneRule(mid, segW, 0, road::kTurnLeft | road::kTurnRight), "explicit lane rule accepted");
+  check(t.laneRuleMask(mid, segW, 0) == (road::kTurnLeft | road::kTurnRight), "explicit rule mask stored");
+  check(t.laneTurns(mid, segW, 0) == road::kTurnLeft, "explicit rule intersects the feasible turns");
+  check(!t.setLaneRule(mid, segW, 1, road::kTurnLeft), "lane rule rejects a lane that leaves the node");
+  t.setLaneRule(mid, segW, 0, road::kTurnUturn);
+  check(t.laneTurns(mid, segW, 0) == road::kTurnUturn, "explicit U-turn rule works on an auto node");
+  t.setNodeUturn(mid, road::kUturnBan);
+  check(t.laneTurns(mid, segW, 0) == 0, "Uturn ban filters an explicit U-turn rule");
+  t.setNodeUturn(mid, road::kUturnAuto);
+  check(t.laneTurns(mid, segW, 0) == road::kTurnUturn, "explicit U-turn returns when the ban is lifted");
+  t.clearLaneRule(mid, segW, 0);
+  check(t.laneRuleMask(mid, segW, 0) == 0, "clearing a lane rule restores automatic mode");
+  t.setNodeUturn(mid, road::kUturnAllow);
+  check(t.laneTurns(mid, segW, 0) == (road::kTurnLeft | road::kTurnStraight | road::kTurnUturn),
+        "Uturn allow adds U-turn to an automatic lane");
+  t.setNodeUturn(mid, road::kUturnBan);
+  check(t.laneTurns(mid, segW, 0) == (road::kTurnLeft | road::kTurnStraight),
+        "Uturn ban removes U-turn from an automatic lane");
+  t.setNodeUturn(mid, road::kUturnAuto);
+
+  // terminal lanes keep the dead-end U-turn under auto, and arrows follow the same masks
+  road::RoadNetwork dead;
+  dead.chart = chart;
+  const int da = dead.addNode({ 0, 0 }, 0.0);
+  const int db = dead.addNode({ 20, 0 }, 0.0);
+  const int deadSeg = addStraight(dead, da, db);
+  dead.build();
+  check(dead.feasibleTurns(db, deadSeg, 0) == road::kTurnUturn, "terminal node has only U-turn geometry");
+  check(dead.laneTurns(db, deadSeg, 0) == road::kTurnUturn, "terminal lane keeps U-turn under auto");
+  dead.setNodeUturn(db, road::kUturnBan);
+  check(dead.laneTurns(db, deadSeg, 0) == 0, "terminal lane has no turns when U-turns are banned");
+  std::vector<road::GpuSample> bannedArrows;
+  dead.appendLaneMarkRecords(bannedArrows);
+  int bannedArrowCount = 0;
+  for (size_t i = 0; i < bannedArrows.size(); i++)
+    if (std::lround(bannedArrows[i].code) == -16) bannedArrowCount++;
+  check(bannedArrowCount == 1, "a lane with zero allowed turns emits no arrow");
+  dead.setNodeUturn(db, road::kUturnAuto);
+
+  // procedural arrow records: pair layout, owner, placement, direction, mask and width
+  std::vector<road::GpuSample> recs;
+  t.appendLaneMarkRecords(recs);
+  int arrows = 0, filterArrows = 0;
+  bool arrowTerminatorsOK = true, arrowOwnersOK = true, foundForward = false, foundBackward = false;
+  for (size_t i = 0; i + 1 < recs.size(); i++) {
+    if (std::lround(recs[i].code) != -16) continue;
+    const road::GpuSample& h = recs[i];
+    const road::GpuSample& e = recs[i + 1];
+    if (std::lround(e.code) != -17) arrowTerminatorsOK = false;
+    arrows++;
+    const int owner = int(std::llround(e.w));
+    if (owner < 100000 || owner >= 100000 + int(t.segs.size())) arrowOwnersOK = false;
+    if (owner == 100000 + segW) {
+      filterArrows++;
+      if (h.z > 0.5f && std::fabs(h.y - (-1.75f)) < 1e-3f) {
+        foundForward = true;
+        check(near(h.x, t.segs[size_t(segW)].length - road::kLaneArrowEnd, 1e-3),
+              "forward lane arrow sits near the arrival node");
+        check(near(h.h, road::kLaneArrowLen * 0.5, 1e-6), "arrow half length recorded");
+        check(std::llround(h.w) == (road::kTurnLeft | road::kTurnStraight), "arrow mask matches the lane rule");
+        check(near(h.W, 3.5, 1e-6), "arrow lane width is road width over lane count");
+      }
+      if (h.z < -0.5f && std::fabs(h.y - 1.75f) < 1e-3f) {
+        foundBackward = true;
+        check(near(h.x, road::kLaneArrowEnd, 1e-3), "backward lane arrow sits near the other end");
+        check(std::llround(h.w) == road::kTurnUturn, "terminal lane arrow shows its automatic U-turn");
+      }
+    }
+  }
+  check(arrowTerminatorsOK && arrowOwnersOK, "arrow records are valid -16/-17 pairs with segment owners");
+  check(arrows == 6, "T junction emits one arrow per incoming lane");
+  check(filterArrows == 2 && foundForward && foundBackward, "segment arrows carry their direction and placement");
+
+  road::RoadNetwork shortNet;
+  shortNet.chart = chart;
+  const int sa = shortNet.addNode({ 0, 0 }, 0.0);
+  const int sb = shortNet.addNode({ 6, 0 }, 0.0);
+  (void)addStraight(shortNet, sa, sb);
+  shortNet.build();
+  std::vector<road::GpuSample> shortRecs;
+  shortNet.appendLaneMarkRecords(shortRecs);
+  bool anyShortArrow = false;
+  for (const road::GpuSample& r : shortRecs)
+    if (std::lround(r.code) == -16) anyShortArrow = true;
+  check(!anyShortArrow, "short segments skip lane arrows");
+
+  // split remaps far-node rules to the new right half while near-node rules stay on the left half
+  road::RoadNetwork sp;
+  sp.chart = chart;
+  const int spa = sp.addNode({ 0, 0 }, 0.0);
+  const int spb = sp.addNode({ 20, 0 }, 0.0);
+  const int sps = addStraight(sp, spa, spb);
+  sp.build();
+  check(sp.setLaneRule(spb, sps, 0, road::kTurnUturn), "set far-node lane rule");
+  check(sp.setLaneRule(spa, sps, 1, road::kTurnUturn), "set near-node lane rule");
+  const int spm = sp.splitSegment(sps, 0.5);
+  check(spm >= 0 && sp.segs.size() == 2, "split creates the right half");
+  sp.build();
+  check(sp.laneRuleMask(spb, sps + 1, 0) == road::kTurnUturn, "split moves the far-node rule to the right half");
+  check(sp.laneRuleMask(spa, sps, 1) == road::kTurnUturn, "split keeps the near-node rule on the left half");
+  check(sp.laneTurns(spb, sps + 1, 0) == road::kTurnUturn && sp.laneTurns(spa, sps, 1) == road::kTurnUturn,
+        "rules remain effective after a split");
+
+  // reversing mirrors lanes and keeps rules because physical travel and the arrival node stay the same
+  road::RoadNetwork rv;
+  rv.chart = chart;
+  const int rva = rv.addNode({ 0, 0 }, 0.0);
+  const int rvb = rv.addNode({ 20, 0 }, 0.0);
+  const int rvs = addStraight(rv, rva, rvb);
+  rv.build();
+  check(rv.setLaneRule(rvb, rvs, 0, road::kTurnUturn), "set rule before reverse");
+  check(rv.reverseSegment(rvs), "reverse segment succeeds");
+  check(rv.laneArrivesAt(rvs, 0, rvb) && rv.laneRuleMask(rvb, rvs, 0) == road::kTurnUturn &&
+            rv.laneTurns(rvb, rvs, 0) == road::kTurnUturn,
+        "reversing a segment preserves its lane rule");
+  check(near(rv.segs[size_t(rvs)].lanes[0].w, 1.75) && rv.segs[size_t(rvs)].lanes[0].dir == -1 &&
+            near(rv.segs[size_t(rvs)].lanes[1].w, -1.75) && rv.segs[size_t(rvs)].lanes[1].dir == 1,
+        "reversing mirrors lane offsets and directions");
+
+  // delete drops rules on the deleted segment and remaps surviving segments and nodes
+  road::RoadNetwork dl;
+  dl.chart = chart;
+  const int dla = dl.addNode({ 0, 0 }, 0.0);
+  const int dlb = dl.addNode({ 20, 0 }, 0.0);
+  const int dlc = dl.addNode({ 40, 0 }, 0.0);
+  const int dls0 = addStraight(dl, dla, dlb);
+  const int dls1 = addStraight(dl, dlb, dlc);
+  dl.build();
+  check(dl.setLaneRule(dlb, dls0, 0, road::kTurnStraight), "set rule on the segment to be deleted");
+  check(dl.setLaneRule(dlb, dls1, 1, road::kTurnUturn), "set rule on the surviving segment near node");
+  check(dl.setLaneRule(dlc, dls1, 0, road::kTurnUturn), "set rule on the surviving segment far node");
+  dl.build();
+  check(dl.laneRules.size() == 3, "all three lane rules are retained");
+  check(dl.deleteSegment(dls0), "delete first segment succeeds");
+  check(dl.segs.size() == 1 && dl.nodes.size() == 2, "delete cleans up the orphan node");
+  check(dl.laneRules.size() == 2, "delete drops the removed segment's rule");
+  check(dl.laneRuleMask(0, 0, 1) == road::kTurnUturn && dl.laneRuleMask(1, 0, 0) == road::kTurnUturn,
+        "surviving rules are remapped to the new segment and node ids");
+  check(dl.laneTurns(0, 0, 1) == road::kTurnUturn && dl.laneTurns(1, 0, 0) == road::kTurnUturn,
+        "remapped rules remain effective");
+
+  // changing road type to a layout where the rule's lane no longer arrives at its node prunes the rule
+  road::RoadNetwork pr;
+  pr.chart = chart;
+  const int pra = pr.addNode({ 0, 0 }, 0.0);
+  const int prb = pr.addNode({ 20, 0 }, 0.0);
+  const int prs = addStraight(pr, pra, prb);
+  pr.build();
+  check(pr.setLaneRule(pra, prs, 1, road::kTurnUturn), "set rule on a backward lane");
+  check(pr.setSegmentType(prs, 1), "change segment to a one-way layout");
+  check(pr.laneRules.empty() && pr.laneRuleMask(pra, prs, 1) == 0, "build prunes rules whose lane no longer arrives at the node");
+
+  // layout signature covers node policy, topology and sorted rule entries
+  road::RoadNetwork sig = t;
+  sig.clearLaneRules();
+  sig.setNodeUturn(mid, road::kUturnAuto);
+  const uint64_t sigBase = road::laneLayoutSignature(sig);
+  sig.setNodeUturn(mid, road::kUturnAllow);
+  const uint64_t sigPolicy = road::laneLayoutSignature(sig);
+  check(sigPolicy != sigBase, "lane signature includes node U-turn policy");
+  sig.setNodeUturn(mid, road::kUturnAuto);
+  check(road::laneLayoutSignature(sig) == sigBase, "restoring node U-turn policy restores the signature");
+  sig.setLaneRule(mid, segW, 0, road::kTurnLeft);
+  const uint64_t sigRule = road::laneLayoutSignature(sig);
+  check(sigRule != sigBase, "lane signature includes explicit lane rules");
+  sig.clearLaneRule(mid, segW, 0);
+  check(road::laneLayoutSignature(sig) == sigBase, "clearing a lane rule restores the signature");
+  sig.addNode({ 40, 0 }, 0.0);
+  check(road::laneLayoutSignature(sig) != sigBase, "lane signature includes node topology");
+  road::RoadNetwork o1 = t, o2 = t;
+  o1.clearLaneRules();
+  o2.clearLaneRules();
+  o1.setLaneRule(mid, segW, 0, road::kTurnLeft);
+  o1.setLaneRule(mid, segE, 1, road::kTurnStraight);
+  o2.setLaneRule(mid, segE, 1, road::kTurnStraight);
+  o2.setLaneRule(mid, segW, 0, road::kTurnLeft);
+  check(road::laneLayoutSignature(o1) == road::laneLayoutSignature(o2),
+        "lane signature is independent of rule insertion order");
+}
+
+void testSolarSystemPhotometry() {
+  using namespace sandbox::solar;
+  const double t2026 = (2461042.0 - 2451545.0) * DAY;  // 2026-01-01 12:00 TDB
+  const double tObs = 0.0;
+  SolarSystem sys;
+
+  // Same check asserts heliocentric (x, y, z) and apparent V from Earth at retarded emission time.
+  struct PublishedV {
+    const char* name;
+    double vJ2000;
+    double v2026;
+  };
+  static const PublishedV published[] = {
+      { "Mercury", -0.735, -0.602 }, { "Venus", -4.066, -3.911 }, { "Mars", 1.078, 1.142 },
+      { "Jupiter", -2.521, -2.671 }, { "Saturn", 0.104, 1.067 }, { "Uranus", 5.950, 5.664 },
+      { "Neptune", 7.855, 7.768 },
+  };
+  for (const horizons_ref::HelioRef& r : horizons_ref::kPlanets) {
+    if (std::strcmp(r.name, "Earth") == 0) continue;
+    const int bi = bodyIndex(r.name);
+    if (bi < 0) { check(false, "photometry reference planet exists in the model"); continue; }
+    const Body b = static_cast<Body>(bi);
+    for (int epoch = 0; epoch < 2; ++epoch) {
+      const double t = epoch == 0 ? tObs : t2026;
+      const double* refPos = epoch == 0 ? r.j2000Au : r.y2026Au;
+      const BodyState s = sys.state(b, t);
+      const Vec3d calc = s.heliocentricM / AU;
+      const double posErr = length(calc - Vec3d{ refPos[0], refPos[1], refPos[2] });
+      const Photometry p = apparentPhotometryFromEarth(b, t, true);
+      double refV = 0.0;
+      for (const PublishedV& v : published)
+        if (std::strcmp(v.name, r.name) == 0) refV = epoch == 0 ? v.vJ2000 : v.v2026;
+      check(posErr < 0.03 && p.valid && std::fabs(p.vMag - refV) < 0.35,
+            "planet heliocentric xyz and retarded apparent V match Astronomical Almanac/Horizons reference");
+      check(p.secondsEmit < t && p.retardedLightTimeS > 0.0 &&
+                std::fabs((t - p.secondsEmit) - p.retardedLightTimeS) < 1.0,
+            "planet apparent V uses retarded emission time t_obs - delta/c");
+      check(p.phaseAngleRad >= 0.0 && p.phaseAngleRad <= PI &&
+                near(p.distanceFactorMag, 5.0 * std::log10(std::max(p.heliocentricDistanceAu, 1e-12) *
+                                                           std::max(p.observerDistanceAu, 1e-12)),
+                     1e-9),
+            "apparent V uses positive phase angle and +5 log10(r * delta) distance scaling");
+    }
+  }
+  for (const PublishedV& v : published) {
+    const Body b = static_cast<Body>(bodyIndex(v.name));
+    const Photometry geo = apparentPhotometryFromEarth(b, t2026, false);
+    const Photometry ret = apparentPhotometryFromEarth(b, t2026, true);
+    check(geo.secondsEmit == t2026 && ret.secondsEmit < t2026 && ret.retardedLightTimeS > 0.0,
+          "retarded photometry advances target state while geometric photometry stays at observation time");
+  }
+
+  // Every individually tracked planet and major moon has its own empirical curve object.
+  for (int i = 1; i < BODY_COUNT; ++i) {
+    const Body b = static_cast<Body>(i);
+    const PhaseCurveParameters pc = phaseCurveParameters(b);
+    check(pc.model[0] != 0 && std::isfinite(pc.v10) && pc.geometricAlbedo > 0.0,
+          "every tracked ephemeris body has a named empirical/H-G phase curve and albedo");
+    if (b != Body::Earth) {
+      const Photometry p = apparentPhotometryFromEarth(b, tObs, true);
+      check(p.valid && std::isfinite(p.vMag),
+            "every tracked ephemeris body has a finite apparent V from Earth");
+    }
+  }
+  check(std::string(phaseCurveParameters(Body::Mercury).model).find("Mallama") != std::string::npos &&
+            std::string(phaseCurveParameters(Body::Saturn).model).find("Mallama") != std::string::npos &&
+            std::string(phaseCurveParameters(Body::Uranus).model).find("Mallama") != std::string::npos &&
+            std::string(phaseCurveParameters(Body::Neptune).model).find("Mallama") != std::string::npos,
+        "planets use the Astronomical Almanac Mallama & Hilton empirical phase curves");
+  {
+    const Body moons[] = { Body::Moon, Body::Phobos, Body::Deimos, Body::Io, Body::Europa, Body::Ganymede,
+                           Body::Callisto, Body::Mimas, Body::Enceladus, Body::Tethys, Body::Dione, Body::Rhea,
+                           Body::Titan, Body::Iapetus, Body::Miranda, Body::Ariel, Body::Umbriel, Body::Titania,
+                           Body::Oberon, Body::Triton, Body::Charon };
+    bool distinct = true;
+    for (std::size_t i = 0; i < sizeof(moons) / sizeof(moons[0]); ++i) {
+      const PhaseCurveParameters a = phaseCurveParameters(moons[i]);
+      check(std::string(a.model).find("empirical phase curve") != std::string::npos && std::isfinite(a.v10),
+            "major moon carries its own empirical V(1,0) phase curve");
+      for (std::size_t j = i + 1; j < sizeof(moons) / sizeof(moons[0]); ++j) {
+        const PhaseCurveParameters b = phaseCurveParameters(moons[j]);
+        if (std::string(a.model) == std::string(b.model) && a.linearMagPerDeg == b.linearMagPerDeg &&
+            a.quadraticMagPerDeg2 == b.quadraticMagPerDeg2 && a.oppositionSurgeMag == b.oppositionSurgeMag)
+          distinct = false;
+      }
+    }
+    check(distinct, "major moons have distinct empirical phase-curve parameters, not one generic Lambert curve");
+    const double Dkm = 2.0 * elements(Body::Enceladus).radiusM / 1000.0;
+    const double expectedV10 = 15.618 - 5.0 * std::log10(Dkm) - 2.5 * std::log10(elements(Body::Enceladus).albedo);
+    check(near(phaseCurveParameters(Body::Enceladus).v10, expectedV10, 1e-9),
+          "major moon V(1,0) is tied to diameter and geometric albedo");
+  }
+
+  // Body-specific effects: Mars longitude/season, Uranus sub-latitudes, Neptune secular drift.
+  {
+    const Photometry mars0 = apparentPhotometryFromEarth(Body::Mars, 0.0, true);
+    const Photometry mars1 = apparentPhotometryFromEarth(Body::Mars, t2026, true);
+    check(mars0.valid && mars1.valid && std::fabs(mars0.effectiveLongitudeRad - mars1.effectiveLongitudeRad) > 0.01 &&
+              std::fabs(mars0.marsSeasonLdeg - mars1.marsSeasonLdeg) > 1.0,
+          "Mars sub-Earth/sub-solar longitude and orbital season Ls change between epochs");
+    check(mars0.marsSeasonLdeg >= 0.0 && mars0.marsSeasonLdeg < 360.0 &&
+              mars0.subEarthLongitudeRad >= 0.0 && mars0.subEarthLongitudeRad < 2.0 * PI,
+          "Mars longitudes and season stay wrapped in physical ranges");
+    check(apparentVMagnitudeFromEarth(Body::Mars, 0.0, true) == mars0.vMag,
+          "Mars magnitude includes rotation and seasonal correction tables");
+
+    const Photometry ur0 = apparentPhotometryFromEarth(Body::Uranus, 0.0, true);
+    const Photometry ur1 = apparentPhotometryFromEarth(Body::Uranus, t2026, true);
+    check(ur0.valid && ur1.valid && std::fabs(ur0.subEarthLatitudeRad - ur1.subEarthLatitudeRad) > 0.01 &&
+              std::fabs(ur0.subSolarLatitudeRad - ur1.subSolarLatitudeRad) > 0.05,
+          "Uranus sub-Earth and sub-solar planetographic latitudes change with its 97.77 degree tilt");
+    const Photometry n1985 = apparentPhotometryFromEarth(Body::Neptune, (1985.0 - 2000.0) * YEAR, false);
+    const Photometry n2005 = apparentPhotometryFromEarth(Body::Neptune, (2005.0 - 2000.0) * YEAR, false);
+    check(n1985.valid && n2005.valid && (n1985.absoluteMagnitudeH == -7.00),
+          "Neptune carries the post-2000 secular magnitude baseline in its H-G/phase split");
+    const double intrinsic85 = n1985.vMag - n1985.distanceFactorMag;
+    const double intrinsic05 = n2005.vMag - n2005.distanceFactorMag;
+    check(intrinsic05 < intrinsic85 - 0.02,
+          "Neptune brightens secularly between 1985 and 2005 due to long-term cloud activity");
+  }
+
+  // Saturn oblate globe, main rings from the NASA fact sheet, |sin B| scaling and ice opposition surge.
+  {
+    check(near(elements(Body::Saturn).radiusM, 60268000.0, 0.0) &&
+              near(elements(Body::Saturn).polarRadiusM, 54364000.0, 0.0),
+          "Saturn globe separates 60,268 km equatorial radius from 54,364 km polar radius");
+    const auto& zones = saturnRingZones();
+    check(zones.size() == 4 && near(zones[0].innerRadiusKm, 74658.0, 0.0) &&
+              near(zones[0].outerRadiusKm, 91975.0, 0.0) && near(zones[1].innerRadiusKm, 91975.0, 0.0) &&
+              near(zones[1].outerRadiusKm, 117507.0, 0.0) && near(zones[2].innerRadiusKm, 117507.0, 0.0) &&
+              near(zones[2].outerRadiusKm, 122340.0, 0.0) && near(zones[3].innerRadiusKm, 122340.0, 0.0) &&
+              near(zones[3].outerRadiusKm, 136780.0, 0.0),
+          "Saturn ring zones match NASA C, B, Cassini Division and A ring radii");
+    check(zones[1].opticalDepthMin <= 0.4 && zones[1].opticalDepthMax >= 2.5,
+          "Saturn B ring optical depth covers 0.4-2.5");
+    const double alpha = 5.0 * DEG;
+    const double openFlux = saturnRingFluxRatio(alpha, 27.0 * DEG);
+    const double edgeOnFlux = saturnRingFluxRatio(alpha, 1.0 * DEG);
+    check(saturnRingFluxRatio(alpha, 0.0) == 0.0 && openFlux > edgeOnFlux && edgeOnFlux > 0.0 &&
+              near(saturnRingFluxRatio(alpha, -27.0 * DEG), openFlux, 1e-12),
+          "Saturn ring contrast scales with |sin B| and vanishes at ring-plane crossing");
+    const double crossingDim = 2.5 * std::log10(1.0 + openFlux);
+    check(crossingDim > 0.5, "Saturn dims noticeably when rings are edge-on");
+    check(saturnIceOppositionSurge(0.0) > saturnIceOppositionSurge(5.0 * DEG) &&
+              saturnRingFluxRatio(0.0, 27.0 * DEG) > saturnRingFluxRatio(5.0 * DEG, 27.0 * DEG),
+          "Saturn icy ring particles show opposition surge near alpha = 0");
+    const Photometry sat0 = apparentPhotometryFromEarth(Body::Saturn, 0.0, true);
+    const Photometry sat1 = apparentPhotometryFromEarth(Body::Saturn, t2026, true);
+    for (const Photometry* sp : { &sat0, &sat1 }) {
+      const Photometry& s = *sp;
+      check(s.valid && s.ringFluxRatio > 0.0 && s.ringBoostMag > 0.0 && s.globeVMag > 0.0 &&
+                near(s.ringBoostMag, 2.5 * std::log10(1.0 + s.ringFluxRatio), 1e-12),
+            "Saturn apparent V separates oblate globe brightness from positive ring brightening");
+      check(near(s.ringOpenness, std::fabs(std::sin(s.ringTiltRad)), 1e-12), "Saturn ring openness is |sin B|");
+    }
+    check(sat0.ringOpenness > 0.25 && sat1.ringOpenness < 0.05 && sat0.ringFluxRatio > 4.0 * sat1.ringFluxRatio,
+          "Saturn dims strongly toward the 2025-2026 ring-plane crossing because ring flux scales with |sin B|");
+  }
+
+  // Shared two-parameter (H, G) law for statistically sampled belt populations, with taxonomy-derived p_V/H.
+  {
+    check(near(absoluteMagnitudeHFromDiameter(1000.0, 0.1),
+               15.618 - 5.0 * std::log10(1000.0) - 2.5 * std::log10(0.1), 1e-12),
+          "H is derived from diameter and p_V with the exact required equation");
+    check(near(hgPhaseFunctionMag(0.0, 0.15), 0.0, 1e-12) &&
+              hgPhaseFunctionMag(90.0 * DEG, 0.15) > 0.0 &&
+              hgPhaseFunctionMag(90.0 * DEG, 0.15) != hgPhaseFunctionMag(90.0 * DEG, 0.30),
+          "H,G phase function is zero at opposition, dims with phase angle and respects slope G");
+    check(near(hgApparentVMag(10.0, 0.15, 2.0, 2.0, 30.0 * DEG) -
+                   hgApparentVMag(10.0, 0.15, 1.0, 1.0, 30.0 * DEG),
+               5.0 * std::log10(4.0), 1e-12),
+          "H,G apparent V uses +5 log10(r * delta); flipping distance scaling fails immediately");
+    bool anyC = false, anyS = false, anyM = false, anyIcy = false;
+    for (int pi = 0; pi < BELT_POPULATION_COUNT; ++pi) {
+      const BeltPopulation pop = static_cast<BeltPopulation>(pi);
+      for (int j = 0; j < 24; ++j) {
+        const BeltBodySample s = sampleBeltBody(pop, static_cast<std::uint64_t>(j), 0.0);
+        const double Dkm = 2.0 * s.radiusM / 1000.0;
+        check(near(s.absoluteMagnitudeH, absoluteMagnitudeHFromDiameter(Dkm, s.albedo), 1e-12) &&
+                  s.slopeG == 0.15,
+              "sampled belt rock derives H once from D_km and p_V with default G = 0.15");
+        const int tax = static_cast<int>(s.taxonomy);
+        bool rangeOk = false;
+        if (tax == 0) { rangeOk = s.albedo >= 0.03 && s.albedo <= 0.12; anyC = true; }
+        if (tax == 1) { rangeOk = s.albedo >= 0.12 && s.albedo <= 0.30; anyS = true; }
+        if (tax == 2) { rangeOk = s.albedo >= 0.10 && s.albedo <= 0.28; anyM = true; }
+        if (tax == 3) { rangeOk = s.albedo >= 0.05 && s.albedo <= 0.60; anyIcy = true; }
+        check(rangeOk, "belt taxonomy C/S/M/IcyTNO draws geometric albedo from its group range");
+        const bool tnoPop = pi >= static_cast<int>(BeltPopulation::KuiperCold);
+        if (tnoPop) check(s.taxonomy == TaxonomyClass::IcyTNO, "Kuiper/trans-Neptunian populations are icy TNOs");
+        const BeltPhotometry bp = beltBodyPhotometry(s, sys.state(Body::Earth, 0.0).heliocentricM, 0.0, true);
+        check(bp.valid && bp.secondsEmit < 0.0 && bp.phaseAngleRad >= 0.0 && bp.phaseAngleRad <= PI &&
+                  near(bp.vMag, hgApparentVMag(s.absoluteMagnitudeH, s.slopeG, bp.heliocentricDistanceAu,
+                                                bp.observerDistanceAu, bp.phaseAngleRad),
+                       1e-9),
+              "sampled belt body apparent V uses the shared H,G law with retarded emission time");
+      }
+    }
+    check(anyC && anyS && anyM && anyIcy, "belt samples include C, S, M and icy TNO taxonomic classes");
+    const BeltBodySample main = sampleBeltBody(BeltPopulation::MainMiddle, 7, 0.0);
+    const BeltPhotometry bpMain = beltBodyPhotometry(main, sys.state(Body::Earth, 0.0).heliocentricM, 0.0, true);
+    check(bpMain.valid && bpMain.observerDistanceAu > 0.5 && bpMain.observerDistanceAu < 5.0,
+          "main-belt sample lies at a realistic Earth distance");
+    const BeltSkyGlow glow = beltSkyGlow(sys.state(Body::Earth, 0.0).heliocentricM, 0.0);
+    check(glow.totalFlux > 0.0 && glow.mainBeltFlux > 0.0 && glow.kuiperFlux > 0.0 &&
+              std::isfinite(glow.surfaceBrightnessMagArcsec2),
+          "unresolved asteroid and Kuiper populations accumulate integrated flux into one sky glow");
+    check(glow.surfaceBrightnessMagArcsec2 > 18.0 && glow.surfaceBrightnessMagArcsec2 < 45.0 &&
+              glow.shaderIntensity > 0.0 && glow.shaderIntensity < 0.1,
+          "integrated belt glow is faint diffuse surface brightness, not millions of bright stars");
+    const BeltSkyGlow glow2 = beltSkyGlow(sys.state(Body::Earth, 0.0).heliocentricM, 0.0);
+    check(near(glow.totalFlux, glow2.totalFlux, 1e-12) &&
+              near(glow.surfaceBrightnessMagArcsec2, glow2.surfaceBrightnessMagArcsec2, 1e-12),
+          "belt sky glow integration is deterministic");
+  }
+}
+
+void testEnso() {
+  using namespace sandbox;
+
+  // ---- Basin eligibility gate ----------------------------------------------------------------
+  {
+    const EnsoEligibility airless = ensoEligibility(0.80, 0.0, EnsoEarthOmegaRotRadPerS);
+    check(airless.has_ocean && !airless.has_air && airless.fast_rot && !airless.enso_on,
+          "ENSO gate rejects an airless ocean world (P_surf < 0.1 bar)");
+    const EnsoEligibility dry = ensoEligibility(0.19, 101325.0, EnsoEarthOmegaRotRadPerS);
+    check(!dry.has_ocean && dry.has_air && dry.fast_rot && !dry.enso_on,
+          "ENSO gate rejects a basin with f_ocean_eq below 0.20");
+    const EnsoEligibility locked = ensoEligibility(0.80, 101325.0, 1.999e-5);
+    check(locked.has_ocean && locked.has_air && !locked.fast_rot && !locked.enso_on,
+          "ENSO gate rejects a tidally locked ultra-slow rotator");
+    const EnsoEligibility edge = ensoEligibility(0.20, 1.0e4, 2.0e-5);
+    check(edge.has_ocean && edge.has_air && edge.fast_rot && edge.enso_on,
+          "ENSO gate accepts exactly f_ocean_eq=0.20, P_surf=1e4 Pa and |omega_rot|=2e-5 rad/s");
+    const EnsoEligibility nanGate = ensoEligibility(std::numeric_limits<double>::quiet_NaN(), -1.0,
+                                                    std::numeric_limits<double>::quiet_NaN());
+    check(!nanGate.enso_on, "ENSO gate treats non-finite or negative basin inputs as ineligible");
+
+    EnsoParams offParams;
+    offParams.f_ocean_eq = 0.10;
+    EnsoModel offModel(offParams, 42);
+    EnsoState offState = offModel.makeState();
+    offState.T_E = 2.5;
+    offState.h_W = 40.0;
+    offState.xi_wind = 1.0e-8;
+    offModel.step(offState, 120.0 * 86400.0, 1.0);
+    check(!offModel.active() && offState.T_E == 0.0 && offState.h_W == 0.0 && offState.h_norm == 0.0 &&
+              offState.xi_wind == 0.0 && offState.phase == EnsoPhase::Neutral,
+          "ineligible basin clamps T_E, h_W and xi_wind to zero and stays Neutral");
+  }
+
+  // ---- Reference oscillator, seasonal lock, clamps and regimes --------------------------------
+  {
+    EnsoParams p;
+    EnsoModel earth(p, 7);
+    check(earth.active() && near(earth.H_therm(), 150.0),
+          "Earth-like defaults pass the basin gate and keep H_therm at 150 physical metres");
+    check(near(earth.bjerknesRate(p.phi_peak), p.R_0 * (1.0 + p.c_s), 1e-20) &&
+              near(earth.bjerknesRate(p.phi_peak + seasons::PI), p.R_0 * (1.0 - p.c_s), 1e-20) &&
+              earth.bjerknesRate(p.phi_peak) > earth.bjerknesRate(p.phi_peak + 0.5 * seasons::PI),
+          "Bjerknes growth peaks at phi_peak (late boreal autumn/winter) and is seasonally modulated");
+    EnsoParams shallow = p;
+    shallow.H_therm = 10.0;
+    EnsoParams deep = p;
+    deep.H_therm = 1000.0;
+    EnsoModel shallowModel(shallow, 1), deepModel(deep, 1);
+    check(near(shallowModel.H_therm(), 50.0) && near(deepModel.H_therm(), 300.0),
+          "H_therm is clamped to [50, 300] m");
+    EnsoParams big = p;
+    big.H_therm = 300.0;
+    EnsoModel clampModel(big, 2);
+    EnsoState clamped = clampModel.makeState();
+    clamped.T_E = 12.0;
+    clamped.h_W = 500.0;
+    clampModel.step(clamped, 0.0, 0.0);
+    check(near(clamped.T_E, 5.0, 1e-12) && clamped.h_W <= 150.0 + 1e-12 && clamped.h_W >= -150.0 - 1e-12 &&
+              near(clamped.h_norm, clamped.h_W / 300.0, 1e-15) && std::fabs(clamped.h_norm) <= 0.5 + 1e-12,
+          "T_E clamps to +/-5 K, h_W clamps to +/-0.5 H_therm and h_norm = h_W/H_therm");
+    clampModel.step(clamped, 86400.0, 0.0);
+    check(std::isfinite(clamped.T_E) && std::fabs(clamped.T_E) <= 5.0 + 1e-12 &&
+              std::fabs(clamped.h_W) <= 150.0 + 1e-12 && std::fabs(clamped.h_norm) <= 0.5 + 1e-12,
+          "a stepped oscillator stays inside the T_E and h_W safety clamps");
+    check(ensoPhaseForT(0.5) == EnsoPhase::ElNino && ensoPhaseForT(-0.5) == EnsoPhase::LaNina &&
+              ensoPhaseForT(0.499) == EnsoPhase::Neutral && ensoPhaseForT(-0.499) == EnsoPhase::Neutral,
+          "regime thresholds: +0.5 K El Nino, -0.5 K La Nina, open interval Neutral");
+    EnsoState neutralState = clampModel.makeState();
+    clampModel.step(neutralState, 86400.0, 0.0);
+    check(neutralState.phase == EnsoPhase::Neutral && neutralState.T_E == 0.0 && neutralState.h_W == 0.0,
+          "zero initial anomaly remains Neutral and finite");
+  }
+
+  // ---- Seeded Ornstein-Uhlenbeck wind forcing ------------------------------------------------
+  {
+    EnsoParams p;
+    EnsoModel a(p, 12345), b(p, 12345), c(p, 12346);
+    EnsoState sa = a.makeState(), sb = b.makeState(), sc = c.makeState();
+    for (int day = 0; day < 60; day++) {
+      a.step(sa, 86400.0, 0.0);
+      b.step(sb, 86400.0, 0.0);
+      c.step(sc, 86400.0, 0.0);
+    }
+    check(near(sa.xi_wind, sb.xi_wind, 0.0) && near(sa.T_E, sb.T_E, 0.0) && near(sa.h_W, sb.h_W, 0.0),
+          "same world seed gives the same OU wind forcing and oscillator trajectory");
+    check(sa.xi_wind != sc.xi_wind || sa.T_E != sc.T_E || sa.h_W != sc.h_W,
+          "a different world seed gives an independent stochastic trajectory");
+    check(std::isfinite(sa.xi_wind) && std::fabs(sa.xi_wind) > 0.0,
+          "stochastic wind forcing is non-zero and finite");
+
+    EnsoParams decay = p;
+    decay.sigma_wind = 0.0;
+    decay.tau_wind = 2.0e6;
+    EnsoModel decayModel(decay, 1);
+    EnsoState ds = decayModel.makeState();
+    ds.xi_wind = 1.0e-8;
+    decayModel.step(ds, 4.0e6, 0.0);
+    check(near(ds.xi_wind, 1.0e-8 * std::exp(-2.0), 1e-18),
+          "OU wind decays as exp(-dt/tau_wind) without noise over large dt");
+    EnsoParams noTau = p;
+    noTau.tau_wind = 0.0;
+    EnsoModel noTauModel(noTau, 5);
+    EnsoState ns = noTauModel.makeState();
+    noTauModel.step(ns, 30.0 * 86400.0, 0.0);
+    check(std::isfinite(ns.xi_wind) && std::isfinite(ns.T_E) && std::fabs(ns.T_E) <= 5.0,
+          "tau_wind is clamped to at least 1 s and does not divide by zero");
+  }
+
+  // ---- Irregular 2-7 yr cycles with both phases ----------------------------------------------
+  {
+    EnsoParams p;
+    EnsoModel model(p, 2026);
+    EnsoState state = model.makeState();
+    const double dt = 5.0 * 86400.0;
+    const int steps = int(140.0 * 365.25 * 86400.0 / dt);
+    std::vector<double> series;
+    series.reserve(size_t(steps));
+    double minT = 0.0, maxT = 0.0;
+    bool boundsOk = true, phaseOk = true;
+    for (int k = 0; k < steps; k++) {
+      model.step(state, dt, 0.0);
+      series.push_back(state.T_E);
+      minT = std::min(minT, state.T_E);
+      maxT = std::max(maxT, state.T_E);
+      if (!std::isfinite(state.T_E) || !std::isfinite(state.h_W) || std::fabs(state.T_E) > p.T_E_max + 1e-12 ||
+          std::fabs(state.h_W) > 0.5 * 150.0 + 1e-12 || state.phase != ensoPhaseForT(state.T_E))
+        boundsOk = false;
+      if (state.phase != ensoPhaseForT(state.T_E)) phaseOk = false;
+    }
+    // 9-sample (~45 day) running mean removes wind-burst chatter; onset uses a 0.3 K hysteresis.
+    std::vector<double> smooth(series.size(), 0.0);
+    for (size_t i = 0; i < series.size(); i++) {
+      const size_t a = i >= 4 ? i - 4 : 0, b = std::min(series.size(), i + 5);
+      double sum = 0.0;
+      for (size_t j = a; j < b; j++) sum += series[j];
+      smooth[i] = sum / double(b - a);
+    }
+    int regime = 0;  // 0 neutral/free, 1 El Nino, -1 La Nina
+    std::vector<double> ninoOnsets, ninaOnsets;
+    for (size_t i = 0; i < smooth.size(); i++) {
+      const double tYears = double(i) * dt / EnsoEarthYearSeconds;
+      if (regime == 0) {
+        if (smooth[i] >= 0.5) { ninoOnsets.push_back(tYears); regime = 1; }
+        else if (smooth[i] <= -0.5) { ninaOnsets.push_back(tYears); regime = -1; }
+      } else if (regime == 1 && smooth[i] <= 0.3) regime = 0;
+      else if (regime == -1 && smooth[i] >= -0.3) regime = 0;
+    }
+    check(boundsOk && phaseOk && minT < -0.5 && maxT > 0.5,
+          "multi-decade ENSO run stays bounded/finite, reaches both El Nino and La Nina and labels regimes");
+    check(ninoOnsets.size() >= 4 && ninaOnsets.size() >= 4,
+          "both El Nino and La Nina recur repeatedly over a 140 yr run");
+    std::vector<double> gaps;
+    for (const std::vector<double>* v : { &ninoOnsets, &ninaOnsets }) {
+      for (size_t i = 1; i < v->size(); i++) {
+        const double gap = (*v)[i] - (*v)[i - 1];
+        if (gap > 0.5) gaps.push_back(gap);
+      }
+    }
+    int in2to7 = 0;
+    double gapMin = 1e9, gapMax = 0.0, gapSum = 0.0;
+    for (double g : gaps) {
+      if (g >= 2.0 && g <= 7.0) in2to7++;
+      gapMin = std::min(gapMin, g);
+      gapMax = std::max(gapMax, g);
+      gapSum += g;
+    }
+    const double meanGap = gaps.empty() ? 0.0 : gapSum / double(gaps.size());
+    double variance = 0.0;
+    for (double g : gaps) variance += (g - meanGap) * (g - meanGap);
+    const double cv = gaps.empty() || meanGap <= 0.0 ? 0.0 : std::sqrt(variance / double(gaps.size())) / meanGap;
+    check(gaps.size() >= 6 && in2to7 >= 3 && gapMax - gapMin > 1.0 && cv > 0.20,
+          "return intervals are irregular and include 2-7 yr cycles");
+    check(meanGap >= 1.5 && meanGap <= 8.0,
+          "mean return interval lies in the 2-7 yr ENSO band (with short failed onsets averaged in)");
+  }
+
+  // ---- Dipole and rainfall multiplier ---------------------------------------------------------
+  {
+    EnsoParams p;
+    EnsoModel model(p, 1);
+    const double lat0 = 0.0;
+    const double eastLon = (p.basinLonDeg + 90.0) * seasons::DEG;
+    const double westLon = (p.basinLonDeg - 90.0) * seasons::DEG;
+    const double dEast = model.dipole(lat0, eastLon);
+    const double dWest = model.dipole(lat0, westLon);
+    check(near(dEast, 1.0, 1e-9) && near(dWest, -1.0, 1e-9),
+          "D_enso is +1 on the warmed eastern equatorial basin and -1 on the cooled western side");
+    bool dipoleBounds = true, teleSign = true;
+    for (int i = 0; i <= 30; i++) {
+      for (int j = 0; j <= 72; j++) {
+        const double lat = -0.5 * seasons::PI + seasons::PI * double(i) / 30.0;
+        const double lon = 2.0 * seasons::PI * double(j) / 72.0;
+        const double d = model.dipole(lat, lon);
+        if (!std::isfinite(d) || d < -1.0 - 1e-12 || d > 1.0 + 1e-12) dipoleBounds = false;
+      }
+    }
+    const double midLat = 0.75;
+    check(model.dipole(midLat, eastLon) > 0.0 && model.dipole(-midLat, eastLon) > 0.0 &&
+              model.dipole(midLat, westLon) < 0.0 && model.dipole(-midLat, westLon) < 0.0,
+          "teleconnection bands retain wet sign on the warmed side and drought sign on the cooled side");
+    check(dipoleBounds && teleSign, "D_enso stays within [-1, +1] over all latitudes and longitudes");
+    check(near(model.rainMultiplier(2.0, 1.0), 1.0 + p.k_rain * 2.0, 1e-15) &&
+              near(model.rainMultiplier(-2.0, 1.0), 1.0 - p.k_rain * 2.0, 1e-15) &&
+              near(model.rainMultiplier(20.0, 1.0), 2.5, 0.0) &&
+              near(model.rainMultiplier(20.0, -1.0), 0.15, 0.0),
+          "rain_mult = clamp(1 + k_rain D_enso T_E, 0.15, 2.5)");
+    EnsoState warm = model.makeState();
+    warm.T_E = 2.0;
+    check(model.localRainMultiplier(warm, lat0, eastLon) > 1.0 &&
+              model.localRainMultiplier(warm, lat0, westLon) < 1.0,
+          "warm eastern side gives wet multiplier and western side dry multiplier");
+    EnsoState cold = model.makeState();
+    cold.T_E = -2.0;
+    EnsoModel flipped(p, 1);
+    check(flipped.localRainMultiplier(cold, lat0, eastLon) < 1.0 &&
+              flipped.localRainMultiplier(cold, lat0, westLon) > 1.0,
+          "La Nina flips the rainfall dipole");
+  }
+
+  // ---- Section 6: wet infiltration and perched water, dry lower infiltration -----------------
+  {
+    EnsoParams p;
+    EnsoModel model(p, 1);
+    const double baseRain = 3.0e-6;   // m/s, below K_sat; dry rainfall falls below slope drainage
+    const double ksat = 2.0e-5;
+    const double wetMult = model.rainMultiplier(2.0, 1.0);
+    const double dryMult = model.rainMultiplier(2.0, -1.0);
+    const double iWet = infiltrationRateMps(ensoRainRateMps(baseRain, wetMult), ksat);
+    const double iNeutral = infiltrationRateMps(ensoRainRateMps(baseRain, 1.0), ksat);
+    const double iDry = infiltrationRateMps(ensoRainRateMps(baseRain, dryMult), ksat);
+    check(iWet > iNeutral && iNeutral > iDry, "wet anomaly raises I_infil and dry anomaly lowers it");
+    // Gentle slope and low K_sat sin(beta) so infiltration raises perched water above drainage.
+    const double wetH = perchedWaterStep(0.0, 5.0, 0.1, ensoRainRateMps(baseRain, wetMult), ksat, 0.25, 1000.0);
+    const double neutralH = perchedWaterStep(0.0, 5.0, 0.1, ensoRainRateMps(baseRain, 1.0), ksat, 0.25, 1000.0);
+    const double dryH = perchedWaterStep(0.0, 5.0, 0.1, ensoRainRateMps(baseRain, dryMult), ksat, 0.25, 1000.0);
+    check(wetH > neutralH && neutralH > dryH && wetH <= 5.0 && dryH >= 0.0,
+          "wet anomaly raises Section 6 perched water h_w above neutral and dry drainage");
+    // Direct salinity/deficit check for the low-rainfall branch: wet rain can detach from zero.
+    const double startH = 0.25;
+    const double wetNext = perchedWaterStep(startH, 5.0, 0.1, ensoRainRateMps(baseRain, wetMult), ksat, 0.25, 1000.0);
+    const double dryNext = perchedWaterStep(startH, 5.0, 0.1, ensoRainRateMps(baseRain, dryMult), ksat, 0.25, 1000.0);
+    check(wetNext > startH && dryNext < startH, "wet anomaly fills perched water while dry anomaly drains it");
+  }
+
+  // ---- Section 7: wet anomaly keeps shallow layers saturated (S_r >= 0.95) -------------------
+  {
+    EnsoParams p;
+    EnsoModel model(p, 1);
+    LiquefactionInput input;
+    input.depthM = 5.0;
+    input.layerThicknessM = 10.0;
+    input.waterHeightM = 0.0;
+    input.degreeOfSaturation = 0.20;
+    input.relativeDensity = 0.40;
+    input.finesFraction = 0.05;
+    input.drainagePathM = 10.0;
+    const double wetSat = ensoDegreeOfSaturation(input.degreeOfSaturation, 2.0, model.dipole(0.0, (p.basinLonDeg + 90.0) * seasons::DEG));
+    const double drySat = ensoDegreeOfSaturation(input.degreeOfSaturation, -2.0, model.dipole(0.0, (p.basinLonDeg + 90.0) * seasons::DEG));
+    check(wetSat >= 0.95 && drySat == 0.20, "wet anomaly floors S_r at 0.95; dry anomaly leaves base saturation");
+    LiquefactionInput wetInput = input;
+    wetInput.degreeOfSaturation = wetSat;
+    LiquefactionInput dryInput = input;
+    dryInput.degreeOfSaturation = drySat;
+    const LiquefactionEligibility wetGate = liquefactionEligibility(wetInput, EnsoEarthRadiusM);
+    const LiquefactionEligibility dryGate = liquefactionEligibility(dryInput, EnsoEarthRadiusM);
+    check(wetGate.saturated && wetGate.eligible, "wet ENSO anomaly makes shallow loose sand eligible for liquefaction");
+    check(!dryGate.saturated && !dryGate.eligible && dryGate.gate == LiquefactionGate::NotSaturated,
+          "dry ENSO anomaly does not satisfy the Section 7 saturation gate");
+  }
+
+  // ---- Section 8: cover-collapse sinkhole density, pore pressure, cavity drainage -------------
+  {
+    EnsoParams p;
+    EnsoModel model(p, 1);
+    SinkholeParams sp;
+    SinkholeCoverState wet = makeSinkholeCoverState(sp), neutral = makeSinkholeCoverState(sp), dry = makeSinkholeCoverState(sp);
+    const double baseRain = 2.0e-6;  // m/s
+    const double lat0 = 0.0;
+    const double eastLon = (p.basinLonDeg + 90.0) * seasons::DEG;
+    const double dWarm = model.dipole(lat0, eastLon);
+    ensoStepSinkhole(wet, 5.0 * 86400.0, baseRain, 2.0, dWarm, p, sp);
+    ensoStepSinkhole(neutral, 5.0 * 86400.0, baseRain, 0.0, dWarm, p, sp);
+    ensoStepSinkhole(dry, 5.0 * 86400.0, baseRain, 2.0, -dWarm, p, sp);  // D*T < 0
+    check(wet.h_cav > neutral.h_cav && neutral.h_cav > dry.h_cav,
+          "wet anomaly raises cavity standing water h_cav; dry anomaly lowers it");
+    check(wet.rho_cap > neutral.rho_cap && wet.P_f > neutral.P_f &&
+              wet.p_buoy > neutral.p_buoy && dry.rho_cap < neutral.rho_cap,
+          "wet anomaly increases rho_cap, P_f and buoyant support in Section 8 cover");
+    check(near(wet.p_buoy, sp.waterDensityKgM3 * sp.gravityMps2 * wet.h_cav, 1e-9) &&
+              wet.h_cav <= sp.cavityHeightM + 1e-12 && wet.saturation >= 0.0 && wet.saturation <= 1.0,
+          "p_buoy = rho_w g h_cav and tank/cavity bounds hold");
+    check(wet.rho_cap >= sp.coverDryDensityKgM3 && wet.rho_cap <= sp.coverSaturatedDensityKgM3 &&
+              wet.P_f <= sp.waterDensityKgM3 * sp.gravityMps2 * sp.coverThicknessM + 1e-9,
+          "cover density and pore pressure stay within dry/saturated bounds");
+
+    // Dry anomaly with no rain drains cavity water toward zero and removes buoyant roof support.
+    SinkholeCoverState drained = wet;
+    stepSinkholeCover(drained, 90.0 * 86400.0, 0.0, model.rainMultiplier(-2.0, dWarm), sp);
+    check(drained.h_cav < 0.01 * wet.h_cav && drained.p_buoy < 0.01 * wet.p_buoy &&
+              drained.rho_cap < wet.rho_cap && drained.P_f < wet.P_f,
+          "dry anomaly drains h_cav toward 0, removing p_buoy support and lowering cover density/pore pressure");
+    SinkholeCoverState extreme = makeSinkholeCoverState(sp);
+    stepSinkholeCover(extreme, 20.0 * 365.0 * 86400.0, 1.0e-4, 2.5, sp);
+    check(std::isfinite(extreme.h_cav) && extreme.h_cav <= sp.cavityHeightM + 1e-12 &&
+              std::isfinite(extreme.p_buoy) && std::isfinite(extreme.P_f),
+          "sinkhole sub-stepping stays finite and clamped under extreme rain and fast-forward");
+  }
+
+  // ---- Time-warp and radius invariance --------------------------------------------------------
+  {
+    EnsoParams p;
+    const double phi0 = 0.70;
+    EnsoModel bigModel(p, 17), dailyModel(p, 17);
+    EnsoState bigState = bigModel.makeState(), dailyState = dailyModel.makeState();
+    const double oneYear = 365.0 * 86400.0;
+    bigModel.step(bigState, oneYear, phi0);
+    for (int d = 0; d < 365; d++)
+      dailyModel.step(dailyState, 86400.0, d == 0 ? phi0 : dailyState.phi_season);
+    check(near(bigState.T_E, dailyState.T_E, 1e-10) && near(bigState.h_W, dailyState.h_W, 1e-10) &&
+              near(bigState.xi_wind, dailyState.xi_wind, 1e-18) && near(bigState.h_norm, dailyState.h_norm, 1e-12),
+          "one large fast-forward step matches daily sub-steps (internal dt <= 86400 s)");
+
+    EnsoParams stiff = p;
+    stiff.e_nl = 1.0e-3;  // very stiff cubic term; sub-stepping must keep it finite and bounded
+    EnsoModel stiffModel(stiff, 99);
+    EnsoState huge = stiffModel.makeState();
+    huge.T_E = stiff.T_E_max;
+    huge.h_W = -0.5 * stiff.H_therm;
+    stiffModel.step(huge, 25.0 * 365.0 * 86400.0, 2.0);
+    check(std::isfinite(huge.T_E) && std::isfinite(huge.h_W) && std::isfinite(huge.xi_wind) &&
+              std::fabs(huge.T_E) <= stiff.T_E_max + 1e-12 &&
+              std::fabs(huge.h_W) <= 0.5 * 150.0 + 1e-12,
+          "cubic nonlinear damping cannot overshoot or produce NaN during orbital fast-forward");
+
+    EnsoModel m120(p, 77, 120000.0), m600(p, 77, 600000.0), mEarth(p, 77, 6371000.0);
+    EnsoState s120 = m120.makeState(), s600 = m600.makeState(), sEarth = mEarth.makeState();
+    const double twoYears = 2.0 * 365.0 * 86400.0;
+    m120.step(s120, twoYears, 0.3);
+    m600.step(s600, twoYears, 0.3);
+    mEarth.step(sEarth, twoYears, 0.3);
+    check(near(s120.T_E, s600.T_E, 0.0) && near(s600.T_E, sEarth.T_E, 0.0) &&
+              near(s120.h_W, sEarth.h_W, 0.0) && near(s120.h_norm, sEarth.h_norm, 0.0) &&
+              near(m120.H_therm(), 150.0) && near(m600.H_therm(), 150.0) && near(mEarth.H_therm(), 150.0),
+          "ENSO phase/amplitude and H_therm (physical metres) are identical for s120, s600 and Earth radii");
+  }
+}
+
 int main() {
   testMaterials();
   testAdapterPlanet();
@@ -8987,7 +10194,12 @@ int main() {
   testVortexRings();
   testLandslides();
   testLiquefaction();
+  testEarthScalePlanet();
   testSwimming();
+  testRoadLaneRules();
+  testStarSystemsAndVacuum();
+  testSolarSystemPhotometry();
+  testEnso();
   std::printf("sandbox tests: %d checks, %d failures\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

@@ -233,13 +233,42 @@ inline void makeStar(uint32_t cellSeed, int x, int y, int z, int i, Star& s) {
   s.pos = { (x + r.uni()) * CELL, (y + r.uni()) * CELL, (z + r.uni()) * CELL };
   // the shares of the classes as they are near the Sun: most stars are small red ones
   static constexpr double UPTO[6] = { 0.760, 0.880, 0.956, 0.986, 0.9970, 0.99995 },
-                          FROM[7] = { 0.10, 0.50, 0.85, 1.07, 1.45, 2.2, 17 },
+                          FROM[7] = { 0.01, 0.50, 0.85, 1.07, 1.45, 2.2, 17 },
                           TO[7] = { 0.50, 0.85, 1.07, 1.45, 2.2, 17, 40 };
   const double pick = r.uni();
   int k = 0;
   while (k < 6 && pick >= UPTO[k]) k++;
   const double u = r.uni();
-  mainSequence(s, FROM[k] + (TO[k] - FROM[k]) * u * u);  // more of the light ones within a class
+  const double starMass = FROM[k] + (TO[k] - FROM[k]) * u * u;  // more of the light ones within a class
+  mainSequence(s, starMass);
+  // Brown dwarfs, giants and red supergiants. The cap is the renderer's 2e12 m support limit (~2,872 solar radii).
+  const double roll = r.uni();
+  if (starMass >= 0.01 && starMass < 0.08) {
+    const double Rs = 0.08 + 0.08 * r.uni();
+    const double T = 700.0 + 1600.0 * r.uni();
+    s.radius = float(Rs);
+    s.T = float(T);
+    s.lum = float(Rs * Rs * pw(T / 5772.0, 4.0));
+    s.rgb = blackBody(T);
+    s.cls = classOf(T);
+  } else if (starMass > 1.2 && roll < 0.08) {
+    const double maxRs = 2.0e12 / 696340000.0;
+    const double Rs = std::min(maxRs, std::max(120.0, pw(starMass, 1.15) * (80.0 + 700.0 * r.uni())));
+    const double T = 3000.0 + 1700.0 * r.uni();
+    s.radius = float(Rs);
+    s.T = float(T);
+    s.lum = float(Rs * Rs * pw(T / 5772.0, 4.0));
+    s.rgb = blackBody(T);
+    s.cls = classOf(T);
+  } else if (starMass > 1.2 && roll < 0.25) {
+    const double Rs = 8.0 + 80.0 * r.uni() * r.uni();
+    const double T = 3600.0 + 2000.0 * r.uni();
+    s.radius = float(Rs);
+    s.T = float(T);
+    s.lum = float(Rs * Rs * pw(T / 5772.0, 4.0));
+    s.rgb = blackBody(T);
+    s.cls = classOf(T);
+  }
   makeName(s.seed ^ 0x510e527fu, s.name, sizeof s.name);
 }
 

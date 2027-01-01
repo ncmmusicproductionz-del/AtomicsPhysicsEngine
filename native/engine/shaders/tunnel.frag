@@ -20,5 +20,5 @@ void main() {
   float k = att * pc.g.tunnelLamp.w;
   vec3 col = vCol * (0.16 + 0.10 * up + k * (1.35 * diff + 0.25 * up));
   o = vec4(col, 1.0);
-  gl_FragDepth = clamp(0.015 / max(vW, 1e-4), 0.0, 1.0);
+  gl_FragDepth = clamp(cameraNear() / max(vW, 1e-4), 0.0, 1.0);
 }

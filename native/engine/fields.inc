@@ -2,6 +2,102 @@
 // (wreck.inc). They also pull trees and houses apart. The card does the same to sand, water and loose bodies (powers() in
 // shaders/powers.glsl): the formulas here are those. Part of struct Game (game.h).
 
+// ---- global air-current weather events (blizzards, avalanches, sandstorms) ----
+static sandbox::weather::WeatherEvents gWeatherEvents;
+static bool gWeatherInit = false, gWeatherActive = false;
+static double gWeatherTime = 0.0, gWeatherStamp = -1.0;
+static uint64_t gWeatherAvalancheSeen = 0;
+
+static sandbox::weather::Vec3 weatherVec(const planet::D3& d) { return { d.x, d.y, d.z }; }
+
+static double weatherClamp01(double v) { return std::clamp(v, 0.0, 1.0); }
+
+// Keeps the weather events in step with the global wind model at the player's site. Called from both the
+// sandbox road hook and the survival wreck step; the sim-time stamp makes it run once per frame.
+static void weatherEventsOn(Game& game, float dt) {
+  (void)dt;
+  if (planet::body || game.bubble || planet::columnWorld() || planet::foreign || !game.beach.live() ||
+      game.surv && game.surv->inCave) {
+    gWeatherActive = false;
+    return;
+  }
+  const double stamp = game.beach.simTime;
+  if (!gWeatherInit) {
+    sandbox::weather::WeatherConfig cfg;
+    cfg.wind.spinAxis = weatherVec(game.spinAxis());
+    cfg.wind.radiusM = planet::R;
+    cfg.wind.baseWindMps = 9.0;
+    gWeatherEvents.reset(cfg, planet::worldSeed ^ 0x6a09e667ull);
+    gWeatherInit = true;
+    gWeatherStamp = stamp;
+    gWeatherAvalancheSeen = 0;
+  }
+  if (stamp <= gWeatherStamp + 1e-7) return;
+  const double h = std::clamp(stamp - gWeatherStamp, 0.0, 0.25);
+  gWeatherStamp = stamp;
+  gWeatherTime = stamp;
+  if (!(h > 0.0)) return;
+
+  const planet::D3 n = game.under();
+  const double heightM = std::max(0.0, double(game.eye.y) + game.W.datum);
+  const double g0 = game.groundAt(game.eye.x, game.eye.z);
+  const double gx = (game.groundAt(game.eye.x + 1.0f, game.eye.z) - game.groundAt(game.eye.x - 1.0f, game.eye.z)) * 0.5;
+  const double gz = (game.groundAt(game.eye.x, game.eye.z + 1.0f) - game.groundAt(game.eye.x, game.eye.z - 1.0f)) * 0.5;
+  const sandbox::weather::Vec3 nv = weatherVec(n);
+  sandbox::weather::Vec3 down = weatherVec(game.W.chart.X) * (-gx) + weatherVec(game.W.chart.Z) * (-gz);
+  down = down - nv * sandbox::vehicle::dot(down, nv);
+  const bool hasDown = sandbox::vehicle::lengthOf(down) > 1e-9;
+
+  sandbox::weather::SiteConditions site;
+  site.valid = true;
+  site.groundY = double(g0) + game.W.datum;
+  site.slopeDeg = std::atan(std::sqrt(gx * gx + gz * gz)) * 180.0 / 3.14159265358979323846;
+  site.downslopePlanet = hasDown ? sandbox::vehicle::normalized(down) : sandbox::weather::Vec3{};
+  const double temp = double(game.airTempC(n, heightM));
+  site.temperatureC = temp;
+  const planet::Clime cl = planet::clime(n);
+  const double coldTemp = weatherClamp01((4.0 - temp) / 9.0);
+  const double altitude = weatherClamp01((heightM - 150.0) / 750.0);
+  site.cold = weatherClamp01(std::max(cl.cold, 0.75 * coldTemp * (0.35 + 0.65 * altitude)));
+  site.desert = weatherClamp01(cl.desert);
+  site.snowyMountain = site.cold > 0.28 && (heightM >= 180.0 || cl.cold > 0.5 || site.slopeDeg > 16.0);
+  site.desertRegion = cl.desert > 0.35 && temp >= 8.0;
+
+  const sandbox::PlanetAnchor viewer{ n.x, n.y, n.z, heightM };
+  sandbox::AnalyticAdapter world(planet::body);
+  gWeatherEvents.step(world, viewer, stamp, game.yearAngle(), h, &site);
+  gWeatherActive = !gWeatherEvents.activeEvents().empty() || !gWeatherEvents.snowLobes().empty() ||
+                   !gWeatherEvents.sandLobes().empty();
+
+  // A newly released slab knocks down trees and buildings downslope of the player.
+  if (gWeatherEvents.avalancheCount() > gWeatherAvalancheSeen) {
+    gWeatherAvalancheSeen = gWeatherEvents.avalancheCount();
+    const float fx = std::sin(game.yaw), fz = std::cos(game.yaw);
+    const float px = game.eye.x + fx * 2.0f, pz = game.eye.z + fz * 2.0f;
+    const Vec3 p{ px, game.groundAt(px, pz), pz };
+    game.fellTrees(p, 4.0f);
+    game.blastBuilt(p, 4.5f, 4.0f);
+    for (int i = 0; i < 3; i++) game.start(Game::DUST, p, 2.6f, 1.4f, 3.2f);
+  }
+
+  // Sandstorm: visible blowing dust puffs around the player while the storm covers the site.
+  const double sand = gWeatherEvents.eventIntensityAt(viewer, sandbox::weather::EventKind::Sandstorm);
+  if (sand > 0.16 && game.fx.size() < 48) {
+    for (int i = 0; i < 2; i++) {
+      const float ang = Game::any(0.0f, 6.2831853f), rad = Game::any(2.0f, 9.0f);
+      const float px = game.eye.x + std::cos(ang) * rad, pz = game.eye.z + std::sin(ang) * rad;
+      game.start(Game::DUST, { px, game.groundAt(px, pz) + 0.15f, pz }, 1.6f + float(sand), float(sand), 2.4f);
+    }
+  }
+}
+
+// Local global-model wind speed (m/s) for the water query and other frame hooks.
+static double weatherWindSpeedAt(const Game& game, const planet::D3& n) {
+  if (!gWeatherInit) return 0.0;
+  const sandbox::weather::WindSample ws = gWeatherEvents.windAt(weatherVec(n), gWeatherTime);
+  return ws.valid ? ws.speedMps : 0.0;
+}
+
 // the wind inside a tornado
 static Vec3 twisterWind(Vec3 A, float R, float S, Vec3 p) {
   const float dx = A.x - p.x, dz = A.z - p.z, y = p.y - A.y, H = 4.5f * R, l = std::max(std::hypot(dx, dz), 0.05f);
@@ -12,6 +108,7 @@ static Vec3 twisterWind(Vec3 A, float R, float S, Vec3 p) {
 }
 
 bool Game::fieldsOn() const {
+  if (gWeatherActive) return true;
   if (tractor) return true;
   for (const Effect& e : fx)
     if (e.age >= 0 && (e.kind <= SHIELD || e.kind == GEYSER || e.kind == QUAKE || e.kind == PUSH)) return true;
@@ -72,6 +169,22 @@ Vec3 Game::fieldAt(Vec3 p, Vec3 v, float light, float& fall, bool& inside) const
         if (std::hypot(d.x, d.z) < 0.8f * R && d.y < 0.5f && d.y > -S * S / 22)
           a = add(a, { 2 * d.x, 34 * std::max(light, 0.3f), 2 * d.z });
         break;
+    }
+  }
+  // Weather-event wind drag on loose parts, always from the global air-current model.
+  if (gWeatherActive && gWeatherInit) {
+    const planet::D3 n = W.chart.dir(p.x, p.z);
+    const sandbox::PlanetAnchor aa{ n.x, n.y, n.z, double(p.y) + W.datum };
+    const sandbox::weather::WindSample ws = gWeatherEvents.windAt(weatherVec(n), gWeatherTime);
+    if (ws.valid) {
+      const double sand = gWeatherEvents.eventIntensityAt(aa, sandbox::weather::EventKind::Sandstorm);
+      const double bliz = gWeatherEvents.eventIntensityAt(aa, sandbox::weather::EventKind::Blizzard);
+      if (sand > 0.04 || bliz > 0.04) {
+        const planet::D3 w{ ws.windPlanet.x, ws.windPlanet.y, ws.windPlanet.z };
+        const Vec3 localWind{ float(planet::dot(w, W.chart.X)), float(planet::dot(w, n)), float(planet::dot(w, W.chart.Z)) };
+        const float coupling = float((0.42 * sand + 0.18 * bliz) * std::max(0.15, double(light)));
+        a = add(a, add(localWind, v, -1), coupling);
+      }
     }
   }
   return a;

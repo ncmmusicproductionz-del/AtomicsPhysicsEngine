@@ -26,5 +26,5 @@ void main() {
   vP.y -= dot(far, far) / (2.0 * PL.R);
   vI = gl_InstanceIndex;
   vec3 v = vP - pc.g.cam;
-  gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, 0.015, dot(v, pc.g.fwd)));
+  gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, cameraNear(), dot(v, pc.g.fwd)));
 }

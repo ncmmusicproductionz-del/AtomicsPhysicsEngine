@@ -49,6 +49,9 @@ class WorldAdapter {
   virtual LocalPoint toLocal(const PlanetAnchor& a) const = 0;
   virtual void axesAt(const PlanetAnchor& a, double cx[3], double cz[3]) const = 0;  // level axes, unit length
   virtual double groundHeight(const PlanetAnchor& a) const = 0;                       // untouched ground over the sea
+  // Local surface gravity in m/s^2 toward the planet middle. Default implementations keep old test adapters valid;
+  // AnalyticAdapter reads the active body's planet pull.
+  virtual double surfaceGravityMps2(const PlanetAnchor&) const { return 9.80665; }
   virtual void planetPoint(const PlanetAnchor& a, double& x, double& y, double& z) const = 0;  // from globe middle
   virtual double distanceMeters(const PlanetAnchor& a, const PlanetAnchor& b) const = 0;       // along the surface
 };
@@ -66,6 +69,7 @@ class AnalyticAdapter final : public WorldAdapter {
   LocalPoint toLocal(const PlanetAnchor& a) const override;
   void axesAt(const PlanetAnchor& a, double cx[3], double cz[3]) const override;
   double groundHeight(const PlanetAnchor& a) const override;
+  double surfaceGravityMps2(const PlanetAnchor& a) const override;
   void planetPoint(const PlanetAnchor& a, double& x, double& y, double& z) const override;
   double distanceMeters(const PlanetAnchor& a, const PlanetAnchor& b) const override;
 

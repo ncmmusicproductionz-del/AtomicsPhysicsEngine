@@ -100,6 +100,10 @@ Vec3 Game::sunHomeFor(float a, double theta) const {
 }
 
 float Game::airTempC(const planet::D3& n, double height) const {
+  if (planet::isSolid(planet::body)) {  // mean surface temperatures of the home system, less the lapse with height
+    static constexpr float base[] = { 167.f, 464.f, -63.f, -229.f, -105.f, -243.f, -241.f, -239.f };
+    return base[planet::body - planet::SOLID_FIRST] - 0.0065f * (float)height;
+  }
   const double sinLat = planet::dot(planet::unit(n), spinAxis());
   const double H = double(sunAngle) - planet::PI * 0.5;
   return (float)sandbox::seasons::airTemperatureAtLatitudeC(sinLat, height, yearAngle(), H, sky.cover, sky.rain);

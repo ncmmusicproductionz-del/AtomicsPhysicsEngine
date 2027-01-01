@@ -15,7 +15,7 @@ NATIVE = os.path.normpath(os.path.join(HERE, '..', 'native'))
 SHADERS = os.path.join('engine', 'shaders')
 # what draws the world, once more for shader packs: without light (engine/shaders/pack.glsl)
 PACK = 'surface surffar body tree prop gear gear_build gear_metal gear_beast gear_home block blockfar'.split()
-SANDBOX = 'adapter cave_gen crafting edit_store ephemeris geology interaction interior inventory landslides liquefaction material_physics power_grid prospect raycast recipes sandbox_file swimming tectonics trees tunnel tunnel_mesh universe volcanoes vortex_rings'.split()
+SANDBOX = 'adapter atmosphere cave_gen crafting edit_store enso ephemeris geology interaction interior inventory landslides liquefaction material_physics power_grid prospect raycast recipes sandbox_file seasons sinkhole solar_system star_system surface_lod swimming tectonics trees tunnel tunnel_mesh universe vehicle volcanoes vortex_rings'.split()
 PARTS = 8  # of the C++ that holds the shaders
 WARN = ['/W3', '/DNDEBUG', '/DNOMINMAX', '/D_CRT_SECURE_NO_WARNINGS']
 LOW = subprocess.BELOW_NORMAL_PRIORITY_CLASS
@@ -144,7 +144,7 @@ def compile_(name, src, flags):
 
 def flags():
     sdk = ['/I', os.path.join(os.environ['VULKAN_SDK'], 'Include')]
-    planet = ['/arch:AVX', '/std:c++20', '/EHsc', '/fp:fast', *WARN, '/DATOMICS_ENABLE_DLSS', '/I', 'obj', '/I', 'sandbox', '/I', 'dlss', *sdk]
+    planet = ['/arch:AVX', '/std:c++20', '/EHsc', '/bigobj', '/fp:fast', *WARN, '/DATOMICS_ENABLE_DLSS', '/I', 'obj', '/I', 'sandbox', '/I', 'dlss', *sdk]
     api = ['/O2', '/std:c++20', '/EHsc', *WARN, '/I', 'obj', *sdk]
     box = ['/O2', '/arch:AVX', '/std:c++20', '/EHsc', '/fp:fast', *WARN, '/I', 'sandbox']
     menu = ['/O2', '/Oi', '/GL', '/arch:AVX', '/fp:fast', '/std:c++17', '/EHsc', '/W3', '/wd4244', '/wd4267', '/wd4305', '/wd4996', '/DNDEBUG']

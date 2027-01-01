@@ -13,6 +13,8 @@ bool loaded();
 // headless world-creation radius in km; a future start-menu slider sets this before the first sandbox world is made
 double worldRadiusKm();
 void setWorldRadiusKm(double km);
+double planetScale();
+void setPlanetScale(double scale);
 // is it the survival game that is open?
 bool wild();
 // set the survival world seed before entering; 0 is the default world

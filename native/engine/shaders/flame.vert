@@ -61,5 +61,5 @@ void main() {
   }
   vP = x;
   vec3 e = x - pc.g.cam;
-  gl_Position = shifted(vec4(dot(e, pc.g.right) * pc.g.fx, -dot(e, pc.g.up) * pc.g.fy, 0.015, dot(e, pc.g.fwd)));
+  gl_Position = shifted(vec4(dot(e, pc.g.right) * pc.g.fx, -dot(e, pc.g.up) * pc.g.fy, cameraNear(), dot(e, pc.g.fwd)));
 }

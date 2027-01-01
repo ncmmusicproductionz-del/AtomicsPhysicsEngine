@@ -170,5 +170,5 @@ void main() {
   float rim = 0.04 + 0.96 * raised(1.0 - max(dot(N, -D), 0.0), 5.0);
   col += gloss * (rim * open * skyR(vec3(R.x, abs(R.y), R.z)) * 0.7 + sunC * 0.5 * raised(max(dot(N, H), 0.0), 70.0));
   o = vec4(finish(col, P), 1.0);
-  gl_FragDepth = clamp(0.015 / max(t * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
+  gl_FragDepth = clamp(cameraNear() / max(t * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
 }

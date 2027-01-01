@@ -13,7 +13,10 @@ void Game::boom(Vec3 p, float power) {
   k[3] = (float)beach.simTime;
   const float d = std::hypot(p.x - eye.x, std::hypot(p.y - eye.y, p.z - eye.z));
   jolt = std::min(1.5f, jolt + set_[Settings::SHAKE] * power * 2.2f / (1 + 0.5f * d));
-  if (!mute) sound.boom = std::min(1.f, set_[Settings::VOLUME] * power * 2.f / (1 + 0.25f * d));
+  if (!mute) {
+    sound.boomDistance = d;
+    sound.boom = std::min(1.f, set_[Settings::VOLUME] * power * 2.f / (1 + 0.25f * d));
+  }
 }
 
 void Game::play() {

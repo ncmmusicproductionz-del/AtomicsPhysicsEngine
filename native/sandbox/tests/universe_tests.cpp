@@ -60,7 +60,8 @@ int main() {
   // a) identical inputs produce bit-exact outputs
   const PlanetSpec a = makePlanetSpec(galaxy, sector, 0);
   const PlanetSpec b = makePlanetSpec(galaxy, sector, 0);
-  check(std::memcmp(&a, &b, sizeof(PlanetSpec)) == 0, "repeated calls are bit-exact");
+  // Compare fields instead of bytes: struct padding is unspecified and differs across compilers.
+  check(samePlanetSpec(a, b), "repeated calls are bit-exact");
   const PlanetSpec c = makePlanetSpec(galaxy, sector, 0);
   check(samePlanetSpec(a, c) && a.planetSeed == c.planetSeed, "a third call is identical");
   check(planetSeedFor(galaxy, sector, 0) == planetSeedFor(galaxy, sector, 0), "seed hash is stable");
@@ -72,7 +73,7 @@ int main() {
   check(a.planetSeed != d.planetSeed, "body index changes the planet seed");
   check(a.planetSeed != e.planetSeed, "sector coordinates change the planet seed");
   check(a.planetSeed != f.planetSeed, "galaxy seed changes the planet seed");
-  check(a.planetSeed != b.planetSeed || std::memcmp(&a, &b, sizeof(PlanetSpec)) == 0, "same identity repeats the seed");
+  check(a.planetSeed == b.planetSeed, "same identity repeats the seed");
   check(validSpec(a) && validSpec(b) && validSpec(c) && validSpec(d) && validSpec(e) && validSpec(f),
         "all catalog fields are finite and bounded");
 

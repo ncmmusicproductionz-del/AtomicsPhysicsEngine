@@ -144,6 +144,10 @@ struct LandslideParams {
   double wetAngleOfReposeRad = 0.2792526803190927;      // 16 deg
   double mudflowSaturation = 0.6;              // h_w / H at which the slide counts as a mudflow
   double maxDisplacementFraction = 0.05;       // D_N cap / R
+  // Physical metre bounds: local hazards stay local on Earth-sized planets instead of growing with R_p.
+  double maxThicknessM = 100.0;                // H cap in metres (soil/regolith)
+  double maxDisplacementM = 30000.0;           // D_N cap in metres
+  double maxRunoutM = 40000.0;                 // runout cap in metres
   bool capThicknessAtBedrock = true;           // stop the regolith layer at the first less-permeable stratum
 };
 
@@ -181,7 +185,7 @@ class LandslideModel {
   double effectiveCohesionPa(bool rooted) const;
   double saturatedConductivityMps() const;
 
-  // Regolith thickness H = thicknessFraction * R, capped at the first less-permeable geology stratum.
+  // Regolith thickness H = thicknessFraction * R, capped at maxThicknessM and at the first less-permeable stratum.
   double thicknessM(const D3& direction) const;
   double bedrockDepthM(const D3& direction) const;
 
@@ -206,6 +210,8 @@ class LandslideModel {
                          bool rooted = true, double integrationStepSeconds = 0.0) const;
 
  private:
+  double displacementCapM() const;
+
   const PlanetaryInterior* interior_ = nullptr;
   const WorldAdapter* world_ = nullptr;
   LandslideParams params_;

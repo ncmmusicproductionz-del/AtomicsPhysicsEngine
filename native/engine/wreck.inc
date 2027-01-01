@@ -79,7 +79,16 @@ void Game::shatter(int shape, Vec3 at, float turn, float mid, Vec3 box, Vec3 fro
 void Game::wrecksOn(float dt) {
   using S = Survival;
   S& s = *surv;
+  weatherEventsOn(*this, dt);
   const float level = float(-W.datum), g = grav();
+  // The same wave-aware water query the boats use: floating logs ride the live swell and storm wind.
+  sandbox::AnalyticAdapter wreckWorld(planet::body);
+  sandbox::vehicle::WorldWaterQuery wreckWater(wreckWorld, waves, 0.0);
+  if (gWeatherInit) {
+    const planet::D3 eyeDir = under();
+    const auto ws = gWeatherEvents.windAt(weatherVec(eyeDir), gWeatherTime);
+    if (ws.valid) wreckWater.setWindMps(ws.speedMps);
+  }
   for (S::Piece& p : s.pieces)
     for (S::Piece::Cut& c : p.cut) c.hot = std::max(0.f, c.hot - dt);
   std::vector<S::Wreck> burst;
@@ -106,6 +115,17 @@ void Game::wrecksOn(float dt) {
     }
     if (o.rests) continue;
     const bool floats = o.item != S::STONE && !planet::body;
+    // Logs use the boat water query for their surface height; planks and sticks keep the mean level.
+    float logWaterY = level;
+    bool logOnWater = false;
+    sandbox::vehicle::WaterSample logSample;
+    if (floats && o.item == S::LOG) {
+      const planet::D3 wd = W.chart.dir(o.p.x, o.p.z);
+      const sandbox::PlanetAnchor wa{ wd.x, wd.y, wd.z, double(o.p.y) + W.datum };
+      logOnWater = wreckWater.sampleWater(wa, beach.simTime, logSample) && logSample.valid;
+      if (logOnWater) logWaterY = float(logSample.height) - W.datum;
+    }
+    const float waterLevel = logOnWater ? logWaterY : level;
     const int steps = leng(o.v) > 6 || leng(o.w) > 8 ? 3 : 2;
     const float h = std::min(dt, 0.05f) / steps;
     // one part in m^2 of the inertia of a box, along its axes, for a mass of 1
@@ -127,9 +147,15 @@ void Game::wrecksOn(float dt) {
       }
       const float drag = 1 / (1 + 0.02f * leng(o.v) * h);
       o.v = add({}, o.v, drag);
-      const float in_ = !planet::body ? std::clamp((level - o.p.y) / (2 * o.h.y) + 0.5f, 0.f, 1.f) : 0.f;
+      const float in_ = !planet::body ? std::clamp((waterLevel - o.p.y) / (2 * o.h.y) + 0.5f, 0.f, 1.f) : 0.f;
       if (in_ > 0) {  // wood is lighter than water: it is pushed up by what it drives away
         o.v.y += g * h * in_ * (floats ? 1.7f : 0.4f);
+        if (logOnWater) {  // orbital wave velocity from the shared boat water sample
+          const planet::D3 wv{ logSample.velocityPlanet.x, logSample.velocityPlanet.y, logSample.velocityPlanet.z };
+          const float vx = float(planet::dot(wv, W.chart.X)), vz = float(planet::dot(wv, W.chart.Z));
+          o.v.x += (vx - o.v.x) * 0.06f * h;
+          o.v.z += (vz - o.v.z) * 0.06f * h;
+        }
         const float wet = 1 / (1 + 2.5f * in_ * h);
         o.v = add({}, o.v, wet);
         o.w = add({}, o.w, wet);

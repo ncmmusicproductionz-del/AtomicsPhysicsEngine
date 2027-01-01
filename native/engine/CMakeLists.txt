@@ -37,7 +37,6 @@ add_custom_command(
   OUTPUT "${ENGINE_GEN}/native_resources.cpp"
   COMMAND "${Python3_EXECUTABLE}" "${ENGINE_TOOLS}/embed_resources.py"
           "${ENGINE_GEN}/native_resources.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../menu"
-          "${CMAKE_CURRENT_SOURCE_DIR}/../sound/real.pack"
   DEPENDS "${ENGINE_TOOLS}/embed_resources.py" ${MENU_PICTURES}
   COMMENT "Embedding menu pictures"
   VERBATIM
@@ -98,9 +97,3 @@ else()
     m
   )
 endif()
-
-add_custom_command(TARGET AtomicsEngine POST_BUILD
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-          "${CMAKE_CURRENT_SOURCE_DIR}/../sound/real.pack"
-          "$<TARGET_FILE_DIR:AtomicsEngine>/real.pack"
-)

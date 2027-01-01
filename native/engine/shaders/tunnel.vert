@@ -18,5 +18,5 @@ void main() {
   vN = n.xyz;
   vCol = c.rgb;
   vW = dot(v, pc.g.fwd);
-  gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, 0.015, vW));
+  gl_Position = shifted(vec4(dot(v, pc.g.right) * pc.g.fx, -dot(v, pc.g.up) * pc.g.fy, cameraNear(), vW));
 }

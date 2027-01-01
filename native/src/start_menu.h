@@ -28,15 +28,18 @@ struct StartMenu {
   // empty in a test run: then nothing is read or written
   std::wstring settingsFile;
   int screenHz = 60;
-  // headless world-creation radius for a future slider: in kilometres, read before the first sandbox world is made
-  double worldRadiusKm = ATOMICS_PLANET_RADIUS / 1000.0;
+  // world-creation radius in kilometres, applied before the first sandbox world is made
+  double worldRadiusKm = worldparams::EarthRadiusKm;
   bool radiusChosen = false;
+  bool worldCreate = false;  // the Create World window stands over the menu
 
   struct Box {
     int x, y, w, h;
   };
 
   Box startBox_{ 0, 0, 0, 0 };  // where the launch button of the current mode screen stands, for tests
+  Box createButtonBox_{ 0, 0, 0, 0 }, createBackBox_{ 0, 0, 0, 0 };  // the world-creation buttons, for tests
+  bool worldCreationOpen() const { return worldCreate; }
 
   // the screen of a game: a page in the middle, on its left what can be set, on its right a picture and words
   struct Desk {
@@ -215,6 +218,10 @@ struct StartMenu {
         ticketCancel();
         return NONE;
       }
+      if (worldCreate) {
+        worldCreate = false;
+        return NONE;
+      }
       if (page != NONE) {
         page = NONE;
         screen = returnScreen;
@@ -234,7 +241,8 @@ struct StartMenu {
     if (away > 0.004f) ui.rect(0, 0, (float)W, (float)H, 0.012f, 0.040f, 0.055f, 0.42f * std::min(1.f, away));
     const size_t from = ui.verts.size();
     const float in = ui.enter(0x3e00u + (page + 1) * 8 + screen);
-    if (page == NONE) {
+    if (worldCreate) go = worldCreationWindow(ui, now);
+    else if (page == NONE) {
       if (screen == SANDBOX) go = sandboxScreen(ui, now, started);
       else if (screen == SURVIVAL_MODE) go = survivalScreen(ui, now, started);
       else go = home(ui, now, started, place);
@@ -479,6 +487,26 @@ private:
   }
 
   // ---- Sandbox
+  void applyWorldRadius(double km) {
+    using S = Settings;
+    km = worldparams::clampRadiusKm(km);
+    worldRadiusKm = km;
+    set_.v[S::WORLD_RADIUS] = (float)km;
+    const double g = worldparams::gravityMps2ForRadiusKm(km);
+    set_.v[S::GRAVITY] = (float)std::clamp(g, (double)S::D[S::GRAVITY].lo, (double)S::D[S::GRAVITY].hi);
+    set_.dirty = true;
+    changed = true;
+    radiusChosen = true;
+  }
+
+  void openWorldCreation() {
+    worldRadiusKm = worldparams::clampRadiusKm((double)set_.v[Settings::WORLD_RADIUS]);
+    worldCreate = true;
+    seedFocus = false;
+    startNow = false;
+    key = 0;
+  }
+
   void sandboxPreset(int k) {
     using S = Settings;
     if (k == 0) {  // Calm beach
@@ -486,7 +514,7 @@ private:
       set_.v[S::WAVES] = 0.2f;
       set_.v[S::WIND] = 0.2f;
       set_.v[S::CLOUDCOVER] = -0.6f;
-      set_.v[S::GRAVITY] = S::D[S::GRAVITY].normal;
+      applyWorldRadius(worldparams::EarthRadiusKm);
       seedText.clear();
       seedFocus = false;
     } else if (k == 1) {  // Low gravity
@@ -515,7 +543,9 @@ private:
       const float a = any(), b = any(), c = any(), size = c > 0.9f ? 2.f : 1.f;
       ui.rect(x + 8 + a * (w - 18), y + 8 + b * (h - 18), size, size, c > 0.6f ? UI::WHITE : UI::SOFT, 0.25f + 0.6f * c * c);
     }
-    const float m = std::min(w, h), big = m * (0.42f + 0.30f * std::clamp((set_.v[Settings::WORLD_RADIUS] - 120.f) / 580.f, 0.f, 1.f));
+    const float m = std::min(w, h),
+                big = m * (0.34f + 0.28f * std::clamp((set_.v[Settings::WORLD_RADIUS] - (float)worldparams::MinRadiusKm) /
+                                                          (float)(worldparams::MaxRadiusKm - worldparams::MinRadiusKm), 0.f, 1.f));
     const auto globe = [&](int which, float u, float v, float size) {
       ui.matter(x + u * w - size / 2, y + v * h - size / 2, size, size, UI::Matter(UI::GLOBE + which));
     };
@@ -537,7 +567,11 @@ private:
              SKIES[std::clamp((int)std::lround(set_.v[S::WEATHER]), 0, 3)], set_.v[S::GRAVITY]);
     desk(ui, d, "Sandbox", head);
     startBox_ = d.part(0, 1, d.launch(), 50);
-    if (plate(ui, startBox_, 0x8001u, started ? "Continue (Enter)" : "Launch (Enter)", true, 1.1f)) return PLAY;
+    if (plate(ui, startBox_, 0x8001u, started ? "Continue (Enter)" : "Launch (Enter)", true, 1.1f)) {
+      if (started) return PLAY;
+      openWorldCreation();
+      return NONE;
+    }
     seedRow(ui, d, now);
 
     // quick presets that write real settings
@@ -592,15 +626,91 @@ private:
       ui.matter(d.rx, at + 25, d.rw, 8, UI::GROOVE, 0, 1, 3);
       ui.matter(d.rx, at + 25, std::max(8.f, d.rw * std::clamp(ui.glide(id, full, 160, 0.8f), 0.f, 1.f)), 8, UI::BAR, 0, 1, UI::GOLD);
     };
-    gauge(gy, 0x9a1u, "Planet radius", rbuf, (set_.v[S::WORLD_RADIUS] - 120.f) / 580.f);
+    gauge(gy, 0x9a1u, "Planet radius", rbuf,
+          (set_.v[S::WORLD_RADIUS] - (float)worldparams::MinRadiusKm) /
+              (float)(worldparams::MaxRadiusKm - worldparams::MinRadiusKm));
     gauge(gy + 46, 0x9a2u, "Gravity", gbuf, set_.v[S::GRAVITY] / 25.f);
     notes(ui, d, gy + 100, d.ly + d.lh, GUIDE);
     if (ui.over(d.lx, y, d.lw, listBottom - y)) ui.wantsMouse = true;  // the wheel belongs to the clipped settings list
     if (startNow || (key == VK_RETURN && !seedFocus)) {
       startNow = false;
-      return PLAY;
+      if (started) return PLAY;
+      openWorldCreation();
     }
     return NONE;
+  }
+
+  // The window before a new sandbox world: one radius slider, the physical values it sets, and the way in.
+  int worldCreationWindow(UI& ui, double now) {
+    using S = Settings;
+    const int W = ui.wide(), H = ui.tall();
+    ui.rect(0, 0, (float)W, (float)H, 0.012f, 0.040f, 0.055f, 0.78f);
+    const float bw = std::min((float)W - 32.f, 840.f), bh = std::min((float)H - 32.f, 610.f);
+    const float bx = std::floor((W - bw) / 2), by = std::floor((H - bh) / 2), px = bx + 32, pw = bw - 64;
+    const size_t from = ui.verts.size();
+    const float in = ui.enter(0x77c1u);
+    ui.matter(bx, by, bw, bh, UI::SLAB, 0, 1, 57);
+    ui.carved(px, by + 24, "Create World", UI::WHITE, 2);
+    ui.text(px, by + 64, "Set the planet radius before you join. Mass, gravity and escape speed follow it.", UI::SOFT);
+
+    const float slideY = by + 104;
+    ui.cx = (int)px;
+    ui.cy = (int)slideY;
+    ui.cw = (int)pw;
+    ui.labelW = 220;
+    ui.rowH = 44;
+    double km = std::clamp(worldRadiusKm, worldparams::MinRadiusKm, worldparams::MaxRadiusKm);
+    if (ui.sliderD("Planet radius", km, worldparams::MinRadiusKm, worldparams::MaxRadiusKm, "%.0f km")) {
+      applyWorldRadius(std::round(km));
+    }
+    worldRadiusKm = worldparams::clampRadiusKm(worldRadiusKm);
+    const worldparams::Derived p = worldparams::deriveFromRadiusKm(worldRadiusKm);
+
+    char meters[96];
+    snprintf(meters, sizeof meters, "%.0f m  (%.0f km)", p.radiusM, p.radiusKm);
+    ui.text(px, slideY + 58, "Radius in metres", UI::SOFT);
+    ui.text(px + pw - ui.textW(meters), slideY + 58, meters, UI::ACCENT);
+
+    const float panelY = by + 190, panelH = 224;
+    ui.matter(px, panelY, pw, panelH, UI::WELL, 0, 1, 61);
+    char mkmass[64], mkg[64], mbuf[144], gbuf[64], ebuf[64], dbuf[64];
+    const double earthMasses = p.massKg / worldparams::EarthMassKg;
+    snprintf(mkmass, sizeof mkmass, "%.2f Earth masses", earthMasses);
+    snprintf(mkg, sizeof mkg, "%.3g kg", p.massKg);
+    snprintf(mbuf, sizeof mbuf, "%s  (%s)", mkmass, mkg);
+    snprintf(gbuf, sizeof gbuf, "%.2f m/s2", p.gravityMps2);
+    snprintf(ebuf, sizeof ebuf, "%.2f km/s", p.escapeVelocityMps / 1000.0);
+    snprintf(dbuf, sizeof dbuf, "%.0f kg/m3", p.meanDensityKgM3);
+    const auto stat = [&](float y, const char* label, const char* value) {
+      ui.text(px + 18, y, label, UI::SOFT);
+      ui.text(px + pw - 18 - ui.textW(value), y, value, UI::WHITE);
+    };
+    stat(panelY + 18, "Mean density", dbuf);
+    stat(panelY + 58, "Mass", mbuf);
+    stat(panelY + 98, "Surface gravity", gbuf);
+    stat(panelY + 138, "Escape speed", ebuf);
+    ui.text(px + 18, panelY + 184, "Earth's mean density is kept, so mass grows with radius cubed.", UI::SOFT, 0.9f);
+
+    ui.text(px, panelY + panelH + 16,
+            "Gravity is the actual pull in the world. A larger planet pulls harder; a smaller one pulls less.", UI::SOFT, 0.9f);
+
+    int go = NONE;
+    const Box create{ (int)px, (int)(by + bh - 68), std::min(250, (int)(pw * 0.45f)), 46 };
+    const Box back{ (int)(px + pw - 160), (int)(by + bh - 68), 160, 46 };
+    createButtonBox_ = create;
+    createBackBox_ = back;
+    if (plate(ui, create, 0x77c3u, "Create World", true, 1.05f)) go = PLAY;
+    if (plate(ui, back, 0x77c4u, "Back (Esc)")) worldCreate = false;
+    if (key == VK_RETURN) go = PLAY;
+    ui.arrive(from, in);
+    ui.wantsMouse = true;
+    if (go == PLAY) {
+      applyWorldRadius(worldRadiusKm);
+      worldCreate = false;
+      seedFocus = false;
+      startNow = false;
+    }
+    return go;
   }
 
   // ---- F1 tickets on the start menu

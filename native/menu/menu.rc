@@ -13,8 +13,5 @@
 33 10 "menu_board.png"
 34 10 "menu_canvas.png"
 35 10 "menu_metal.png"
-#ifdef REAL_SOUNDS
-20 10 "../sound/real.pack"
-#endif
 DXIL 10 "../obj/dxil.pack"
 GLSPIRV 10 "../obj/gl.pack"

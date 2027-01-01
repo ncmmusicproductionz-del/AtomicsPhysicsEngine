@@ -69,6 +69,12 @@ double localSlopeAngleRad(const planet::D3& n) {
 
 void Game::tectonicsClear() {
   tectLiquefaction.reset();
+  tectEnso.reset();
+  tectEnsoState = {};
+  tectSinkhole = {};
+  tectEnsoClock = tectEnsoT_E = 0.0;
+  tectEnsoRainMult = 1.0;
+  tectEnsoDipole = 0.0;
   tectSlopeModel.reset();
   tectAdapter.reset();
   tectWorld.reset();
@@ -181,6 +187,16 @@ void Game::tectonicsInit() {
   liquid.consolidationCoefficientM2PerS = TectLiquefactionConsolidationM2PerS;
   liquid.sandBoilHeightFraction = TectLiquefactionSandBoilHeightFraction;
   tectLiquefaction = std::make_unique<sandbox::LiquefactionModel>(interior, liquid);
+  sandbox::EnsoParams enso;
+  // The survival planet is an Earth-like ocean world: enough equatorial ocean, air and rotation for ENSO.
+  // H_therm stays in physical metres; the model's radius argument never scales it.
+  enso.f_ocean_eq = 0.70;
+  enso.P_surf = 101325.0;
+  enso.omega_rot = sandbox::EnsoEarthOmegaRotRadPerS;
+  tectEnso = std::make_unique<sandbox::EnsoModel>(enso, params.seed ^ 0x454e534f5f57494eull);
+  tectEnsoState = tectEnso->makeState();
+  tectEnsoClock = simUtcSeconds;
+  tectSinkhole = sandbox::makeSinkholeCoverState();
   syncTectonicLandforms();
   tectQuiet = 999.f;
   refreshTectonicSnapshot();
@@ -230,13 +246,22 @@ void Game::tectonicsLandslide(double realDt) {
   if (!tectSlopeReady) return;
   const double radius = std::max(tectSlopeModel->radiusM(), 1.0);
   const double stepDt = std::min(realDt, 1.0);
+  // ENSO rainfall coupling: local latitude/longitude pick the signed dipole, and rain_mult feeds the same
+  // precipitation, infiltration, saturation and sinkhole-cover paths without a separate hazard model.
+  const double latRad = std::asin(std::clamp(planet::dot(u, spinAxis()), -1.0, 1.0));
+  const double lonRad = longitudeDeg() * sandbox::seasons::DEG;
+  tectEnsoDipole = tectEnso ? tectEnso->dipole(latRad, lonRad) : 0.0;
+  tectEnsoT_E = tectEnsoState.T_E;
+  tectEnsoRainMult = tectEnso ? tectEnso->rainMultiplier(tectEnsoT_E, tectEnsoDipole) : 1.0;
   if (tectLiquefaction && tectSlope.thicknessM > 0.0) {
     const double h = tectSlope.thicknessM;
     // The liquefiable layer tracks the falling/rising perched water table; relative density and settlement persist.
     tectLiquefied.input.depthM = 0.5 * h;
     tectLiquefied.input.layerThicknessM = h;
     tectLiquefied.input.waterHeightM = tectSlope.waterHeightM;
-    tectLiquefied.input.degreeOfSaturation = std::clamp(tectSlope.waterHeightM / h, 0.0, 1.0);
+    const double baseSaturation = std::clamp(tectSlope.waterHeightM / h, 0.0, 1.0);
+    tectLiquefied.input.degreeOfSaturation =
+        sandbox::ensoDegreeOfSaturation(baseSaturation, tectEnsoT_E, tectEnsoDipole);
     tectLiquefied.input.drainagePathM = h;
     const double settlementBefore = tectLiquefied.settlementM;
     const sandbox::LiquefactionStressResult lr =
@@ -275,7 +300,9 @@ void Game::tectonicsLandslide(double realDt) {
     if (!tectLiquefied.sandBoil) tectSandBoilSeen = false;
   }
   const double rain = std::clamp(double(sky.rain), 0.0, 1.5);
-  const double rainRate = rain * TectSlideRainFractionPerS * radius;
+  const double baseRainRate = rain * TectSlideRainFractionPerS * radius;
+  const double rainRate = sandbox::ensoRainRateMps(baseRainRate, tectEnsoRainMult);
+  sandbox::stepSinkholeCover(tectSinkhole, stepDt, baseRainRate, tectEnsoRainMult);
   const bool wasFailed = tectSlope.failed;
   tectSlopeModel->stepRain(tectSlope, stepDt, rainRate, tectSlopeAngleRad, tectSlopeRooted);
   if (!wasFailed && tectSlope.failed) tectonicsLandslideReport(false);
@@ -736,6 +763,12 @@ void Game::tectonicsTick(float dt) {
   // too far behind (paused debugger, slow load): drop the backlog rather than spiral
   if (tectAccum > TectonicGeologicalStep * TectonicStepsPerTick) tectAccum = 0.0;
   if (advance > 0.0) tectonicsAdvance(advance);
+  if (tectEnso) {
+    const double climateDt = simUtcSeconds - tectEnsoClock;
+    tectEnsoClock = simUtcSeconds;
+    if (std::isfinite(climateDt) && climateDt > 0.0)
+      tectEnso->step(tectEnsoState, climateDt, yearAngle());
+  }
   if (tectRings) tectRings->step(realDt);  // rings live in real seconds above the crater, not on the geological clock
   tectonicsLandslide(realDt);              // rain infiltration and static sliding of the hillside patch near you
 
@@ -855,6 +888,16 @@ void Game::tectonicsJournal() {
   if (tectStructuresCracked > 0) {
     snprintf(b, sizeof b, "Earthquakes have damaged %d pieces of what you built; %d of them came down.",
              tectStructuresCracked, tectStructuresCollapsed);
+    ui.words(b);
+  }
+  if (tectEnso) {
+    snprintf(b, sizeof b,
+             "The equatorial ocean is in a %s phase (T_E %.2f K, thermocline anomaly h_W %.2f m, h_norm %.2f). "
+             "The local ENSO dipole is %.2f, so rainfall x%.2f feeds the hillside, liquefaction and sinkhole cover "
+             "(cavity water %.2f m, buoyant support %.0f Pa, cover density %.0f kg/m3, pore pressure %.0f Pa).",
+             sandbox::ensoPhaseName(tectEnsoState.phase), tectEnsoState.T_E, tectEnsoState.h_W, tectEnsoState.h_norm,
+             tectEnsoDipole, tectEnsoRainMult, tectSinkhole.h_cav, tectSinkhole.p_buoy, tectSinkhole.rho_cap,
+             tectSinkhole.P_f);
     ui.words(b);
   }
   if (tectSlopeModel && tectSlopeReady) {

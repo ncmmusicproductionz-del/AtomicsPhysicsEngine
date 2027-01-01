@@ -48,6 +48,10 @@ struct VortexRingParams {
   double breakdownSlenderness = 0.45;    // a / R at which the core breaks down
   double circulationFloorM2PerS = 0.2;
   double maxClimbFraction = 0.08;        // altitude limit above the vent / R
+  // Physical metre bounds: rings stay local phenomena on Earth-sized planets instead of growing with R_p.
+  double maxVentRadiusM = 1000.0;        // vent radius cap in metres
+  double maxStartAltitudeM = 20000.0;    // vent rim height cap in metres
+  double maxClimbM = 50000.0;            // climb cap in metres (also limited by maxClimbFraction * R)
   double maxAgeSeconds = 180.0;
   // Atmosphere (fractions of R for scale height and lapse so the same parameters work at any radius).
   double atmosphereScaleHeightFraction = 0.20;
@@ -110,6 +114,7 @@ class VortexRingSystem {
   int totalDissolved() const { return dissolved_; }
   double timeSeconds() const { return time_; }
   double radiusM() const { return radius_; }
+  double maxClimbMeters() const;
   uint64_t seed() const { return seed_; }
   const VortexRingParams& params() const { return params_; }
   // Ambient surface values of the planet (interior profile at the surface).

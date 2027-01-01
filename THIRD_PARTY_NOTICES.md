@@ -15,13 +15,6 @@ Atomics Physics Engine is free and open source. Its own code is under the MIT li
 - What: `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` in the game download. `shaderc_shared.dll` needs them.
 - Owner: Microsoft Corporation. Files of the Visual C++ Redistributable, distributed under the Visual Studio 2022 licence terms.
 
-## Sound recordings
-
-- What: wind, trees in wind, a lake's ice, fire, split wood, falling rock, thunder, crickets, birds and frogs, cut and packed into `native/sound/real.pack` and into the program.
-- By: National Park Service (Yellowstone sound library and Natural Sounds gallery; recorded by NPS & MSU Acoustic Atlas/Jennifer Jerrett, NPS/Peter Comley and others). Public domain, https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm and https://www.nps.gov/subjects/sound/gallery.htm
-- Breaking ice: "Ice breaking/shattering" by IgnasD, CC0, https://opengameart.org/content/ice-breakingshattering
-- The National Park Service does not sponsor or endorse this project.
-
 ## shaderc
 
 - What: `shaderc_shared.dll` in the game download, the compiler for shader packs. It contains glslang and SPIRV-Tools.

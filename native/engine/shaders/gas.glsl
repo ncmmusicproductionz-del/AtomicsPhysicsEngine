@@ -1,6 +1,6 @@
 // Smoke, fire and dust as what they are: gas with a depth. Each is a formula for how thick it is at a place, and a ray adds up
 // what it meets until it is used up or comes to the scene behind it, so nothing is cut off by a sheet. After shade.glsl.
-layout(set = 0, binding = 1) uniform sampler2D sceneZ;  // the finished scene's depth, 0.015 / distance ahead
+layout(set = 0, binding = 1) uniform sampler2D sceneZ;  // the finished scene's depth, cameraNear() / distance ahead
 
 // how much of the scene all of it hides, so that the shade between things and mirrors behind it do not show on it (upscale.comp)
 layout(location = 1) out vec4 veil;
@@ -13,7 +13,7 @@ vec4 veiled(vec4 c) {
 // how far the ray of this pixel goes before it meets something
 float roomAlong(vec3 d) {
   float z = texelFetch(sceneZ, ivec2(gl_FragCoord.xy), 0).x;
-  return z > 0.0 ? 0.015 / (z * max(dot(d, pc.g.fwd), 0.05)) : 1e7;
+  return z > 0.0 ? cameraNear() / (z * max(dot(d, pc.g.fwd), 0.05)) : 1e7;
 }
 
 // where a ray starts within its first step: spread evenly over neighbouring pixels and frames, so that the average is smooth

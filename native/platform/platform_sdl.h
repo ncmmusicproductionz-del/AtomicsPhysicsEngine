@@ -91,6 +91,8 @@ inline int vkKey(SDL_Keycode k) {
     case SDLK_UP: return VK_UP;
     case SDLK_RIGHT: return VK_RIGHT;
     case SDLK_DOWN: return VK_DOWN;
+    case SDLK_PAGEUP: return VK_PRIOR;
+    case SDLK_PAGEDOWN: return VK_NEXT;
     case SDLK_DELETE: return VK_DELETE;
     case SDLK_F1: return VK_F1;
     case SDLK_F2: return VK_F2;

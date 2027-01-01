@@ -81,7 +81,7 @@ def run(*a):
 
 
 # fragment shaders that are also made for an eye under water (constant 1 of the Vulkan ones); Beach::makePipelines
-UNDER = ('sky.frag', 'part.frag', 'rain.frag', 'fx.frag', 'flame.frag', 'body.frag', 'surface.frag')
+UNDER = ('sky.frag', 'part.frag', 'rain.frag', 'fx.frag', 'flame.frag', 'body.frag', 'surface.frag', 'road.frag')
 
 
 def position_first(p):

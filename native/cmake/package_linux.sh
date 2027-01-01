@@ -10,7 +10,6 @@ name="engine-${tag}-linux-x64"
 rm -rf "$dist/$name"
 mkdir -p "$dist/$name/lib"
 cp "$binary" "$dist/$name/AtomicsEngine"
-cp native/sound/real.pack "$dist/$name/"
 
 for lib in $(ldd "$binary" | awk '{for (i = 1; i <= NF; i++) if ($i ~ /^\//) print $i}' | sort -u); do
   base=$(basename "$lib")

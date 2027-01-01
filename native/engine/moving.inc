@@ -60,7 +60,11 @@ void Game::control(float dt) {
   stretchOrb(dt);
   jolt *= std::exp(-4.5f * dt);
   play();
-  if (!plays()) sandboxControl(dt);  // the survival game has its own ways to dig and to carry
+  if (!plays()) {
+    roadTool(dt);          // F6 road placement, F8 marking editor; consumes its clicks before the sandbox does
+    roadTraffic(dt);       // F10 lane-graph traffic
+    sandboxControl(dt);    // the survival game has its own ways to dig and to carry
+  }
   if (menuOpen) {
     ui.wheel += (int)std::lround(in.wheel);
     in.wheel = in.dx = in.dy = 0;
@@ -256,9 +260,11 @@ void Game::control(float dt) {
   if (inTunnel) {
     airborne = false;
   } else if (airborne && !fly) {
-    const float g0 = !(beach.live() && beach.liveFrames > 4) ? float(std::max(planet::height(under()), -1.4) - W.datum)
-                                                             : std::max(gr[0], gr[1] - 1.48f),
-                floor_ = std::max(g0, surv ? standing(eye.x, eye.z, eye.y - 1.6f) : -1e9f) + 1.6f;
+    float g0 = !(beach.live() && beach.liveFrames > 4) ? float(std::max(terrainAt(under()), -1.4) - W.datum)
+                                                       : std::max(gr[0], gr[1] - 1.48f);
+    float roadH;
+    if (beach.live() && beach.liveFrames > 4 && roadGround(eye.x, eye.z, roadH)) g0 = roadH;
+    float floor_ = std::max(g0, surv ? standing(eye.x, eye.z, eye.y - 1.6f) : -1e9f) + 1.6f;
     jump -= grav() * dt;
     eye.y += jump * dt;
     if (inDeepWater() && eye.y < waterTop() + 0.15f) {
@@ -277,7 +283,9 @@ void Game::control(float dt) {
   } else if (!(beach.live() && beach.liveFrames > 4)) {
     planetGround(dt, low);
   } else if (!deepWater(dt)) {
-    const float on = surv && !fly ? standing(eye.x, eye.z, eye.y - 1.6f) : -1e9f, ground = std::max(gr[0], on);
+    const float on = surv && !fly ? standing(eye.x, eye.z, eye.y - 1.6f) : -1e9f;
+    float ground = std::max(gr[0], on), roadH;
+    if (roadGround(eye.x, eye.z, roadH)) ground = std::max(on, roadH);  // the road is level from curb to curb
     if (on > gr[0] && on < eye.y - 2.3f ||
         !fly && surv && on < gr[0] && gr[0] < eye.y - 2.5f && standingOn > gr[0]) {  // off the edge of a floor
       airborne = true;
@@ -383,7 +391,7 @@ void Game::planetMove(float dt, float f, float r, float sp) {
   if (surv && !fly) bump();
   if (fly) eye.y += vel.y * dt;
   else vel.y = 0;
-  if (fly && plays() && !testing) eye.y = std::min(eye.y, float(std::max(0.0, planet::height(under())) - W.datum) + 90);
+  if (fly && plays() && !testing) eye.y = std::min(eye.y, float(std::max(0.0, terrainAt(under())) - W.datum) + 90);
   if (!fly && beach.live() && beach.liveFrames > 4) {
     const float* t = beach.stateAt(14);
     const float x = eye.x - t[0], z = eye.z - t[1], l = std::hypot(x, z), gap = t[2] + 0.30f - l;
@@ -399,7 +407,7 @@ void Game::planetMove(float dt, float f, float r, float sp) {
 float Game::waterTop() const { return beach.live() && beach.liveFrames > 4 ? beach.stateAt(1)[1] : float(-W.datum); }
 
 float Game::waterBed() const {
-  return beach.live() && beach.liveFrames > 4 ? beach.stateAt(1)[0] : float(planet::height(under()) - W.datum);
+  return beach.live() && beach.liveFrames > 4 ? beach.stateAt(1)[0] : float(terrainAt(under()) - W.datum);
 }
 
 // True in deep water when the camera is not flying: floating, swimming or diving. A low place on a world without a sea is dry,
@@ -448,7 +456,7 @@ bool Game::deepWater(float dt) {
 
 void Game::planetGround(float dt, bool low) {
   // nothing is simulated here yet: the formula says where the ground is
-  const float g = float(std::max(planet::height(under()), fly ? 0.0 : -1.4) - W.datum);
+  const float g = float(std::max(terrainAt(under()), fly ? 0.0 : -1.4) - W.datum);
   if (fly) {
     if (eye.y < g + 0.4f) {
       eye.y = g + 0.4f;

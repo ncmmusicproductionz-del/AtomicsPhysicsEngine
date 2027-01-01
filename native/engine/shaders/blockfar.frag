@@ -31,6 +31,6 @@ void main() {
     return;
   }
   px = 10.0;
-  gl_FragDepth = 0.015 / (t * dot(d, pc.g.fwd));
+  gl_FragDepth = cameraNear() / (t * dot(d, pc.g.fwd));
   o = vec4(finish(c, pc.g.cam + d * t), 1.0);
 }

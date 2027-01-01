@@ -87,6 +87,9 @@ VortexRingSystem::VortexRingSystem(const PlanetaryInterior& interior, uint64_t s
   params_.breakdownSlenderness = clampFinite(params_.breakdownSlenderness, 0.1, 1.0, 0.45);
   params_.circulationFloorM2PerS = std::max(finiteOr(params_.circulationFloorM2PerS, 0.2), 0.0);
   params_.maxClimbFraction = std::max(clampFinite(params_.maxClimbFraction, 0.01, 1.0, 0.08), 0.01);
+  params_.maxVentRadiusM = std::max(clampFinite(params_.maxVentRadiusM, 1.0, 1.0e6, 1000.0), 1.0);
+  params_.maxStartAltitudeM = std::max(clampFinite(params_.maxStartAltitudeM, 0.0, 1.0e6, 20000.0), 0.0);
+  params_.maxClimbM = std::max(clampFinite(params_.maxClimbM, 1.0, 1.0e7, 50000.0), 1.0);
   params_.maxAgeSeconds = std::max(finiteOr(params_.maxAgeSeconds, 180.0), 0.1);
   params_.atmosphereScaleHeightFraction = clampFinite(params_.atmosphereScaleHeightFraction, 0.01, 5.0, 0.20);
   params_.surfacePressurePa = std::max(finiteOr(params_.surfacePressurePa, 101325.0), 1.0);
@@ -101,6 +104,11 @@ VortexRingSystem::VortexRingSystem(const PlanetaryInterior& interior, uint64_t s
   const InteriorSample s = interior.sampleInterior(D3{ 1.0, 0.0, 0.0 }, 0.0);
   surfaceTemperatureK_ = std::isfinite(s.temperatureK) && s.temperatureK > 0.0 ? s.temperatureK : 288.0;
   surfaceGravityMps2_ = std::isfinite(s.gravityMps2) && s.gravityMps2 > 0.0 ? s.gravityMps2 : 8.9;
+}
+
+double VortexRingSystem::maxClimbMeters() const {
+  const double fractionCap = params_.maxClimbFraction * radius_;
+  return std::min(fractionCap, params_.maxClimbM);
 }
 
 int VortexRingSystem::activeCount() const {
@@ -135,7 +143,8 @@ bool VortexRingSystem::spawnFromEruption(const VolcanoEruption& e, const Volcano
   const D3 center = normalized(e.center);
   if (!(dot3(center, center) > 0.5)) return false;
 
-  const double ventRadiusM = params_.ventRadiusOfCrater * vent.craterFrac * vent.radiusFrac * radius_;
+  const double ventRadiusM = std::min(params_.ventRadiusOfCrater * vent.craterFrac * vent.radiusFrac * radius_,
+                                      params_.maxVentRadiusM);
   if (!(ventRadiusM > 0.0) || !std::isfinite(ventRadiusM)) return false;
   const double diameterM = 2.0 * ventRadiusM;
   const double gasVolumeM3 = e.volumeM3 * params_.slugGasFraction;
@@ -154,7 +163,7 @@ bool VortexRingSystem::spawnFromEruption(const VolcanoEruption& e, const Volcano
   r.center = center;
   r.axis = r.center;
   r.ventRadiusM = ventRadiusM;
-  r.startAltitudeM = std::max(finiteOr(vent.heightFrac, 0.0), 0.0) * radius_;
+  r.startAltitudeM = std::min(std::max(finiteOr(vent.heightFrac, 0.0), 0.0) * radius_, params_.maxStartAltitudeM);
   r.altitudeM = r.startAltitudeM;
   r.formationNumber = formationNumber;
   r.plumeWakeFraction = plumeWake;
@@ -256,7 +265,7 @@ void VortexRingSystem::step(double dt) {
     const double slenderness = major > 0.0 ? core / major : 1.0;
     const bool unstable =
         slenderness >= params_.breakdownSlenderness || r.circulationM2PerS < params_.circulationFloorM2PerS;
-    const bool tooHigh = r.altitudeM > r.startAltitudeM + params_.maxClimbFraction * radius_;
+    const bool tooHigh = r.altitudeM > r.startAltitudeM + maxClimbMeters();
     const bool expired = tooHigh || r.ageSeconds >= params_.maxAgeSeconds;
     if (unstable || expired) {
       r.alive = false;

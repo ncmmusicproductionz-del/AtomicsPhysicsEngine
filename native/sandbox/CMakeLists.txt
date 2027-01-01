@@ -1,8 +1,10 @@
 add_library(sandbox STATIC
   adapter.cpp
+  atmosphere.cpp
   cave_gen.cpp
   crafting.cpp
   edit_store.cpp
+  enso.cpp
   ephemeris.cpp
   geology.cpp
   interior.cpp
@@ -17,6 +19,10 @@ add_library(sandbox STATIC
   recipes.cpp
   sandbox_file.cpp
   seasons.cpp
+  sinkhole.cpp
+  solar_system.cpp
+  star_system.cpp
+  surface_lod.cpp
   tectonics.cpp
   trees.cpp
   tunnel.cpp
@@ -25,6 +31,7 @@ add_library(sandbox STATIC
   volcanoes.cpp
   vortex_rings.cpp
   swimming.cpp
+  vehicle.cpp
 )
 
 target_include_directories(sandbox PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -52,4 +59,12 @@ if (BUILD_TESTING)
   target_link_libraries(universe_tests PRIVATE sandbox)
   add_test(NAME universe_tests COMMAND universe_tests)
   set_tests_properties(universe_tests PROPERTIES WORKING_DIRECTORY "$<TARGET_FILE_DIR:universe_tests>")
+  add_executable(vehicle_tests tests/vehicle_tests.cpp)
+  target_link_libraries(vehicle_tests PRIVATE sandbox)
+  add_test(NAME vehicle_tests COMMAND vehicle_tests)
+  set_tests_properties(vehicle_tests PROPERTIES WORKING_DIRECTORY "$<TARGET_FILE_DIR:vehicle_tests>")
+  add_executable(solar_system_tests tests/solar_system_tests.cpp)
+  target_link_libraries(solar_system_tests PRIVATE sandbox)
+  add_test(NAME solar_system_tests COMMAND solar_system_tests)
+  set_tests_properties(solar_system_tests PROPERTIES WORKING_DIRECTORY "$<TARGET_FILE_DIR:solar_system_tests>")
 endif()

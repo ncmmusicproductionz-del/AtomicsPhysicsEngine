@@ -75,7 +75,9 @@ void Game::bite(const planet::Wood::Tree& t, const std::array<int, 3>& who, cons
       } else {
         const float step_ = std::max(1.f, std::round(16 * 1.7f / std::max(whole, 0.1f)));
         if (surv) log(std::max(c.at, end - 0.5f * whole * step_ / 16), thick_);
-        c.deep = 1 + a + 4 * std::min(17.f, q + step_);
+        const float nextQ = q + step_;
+        if (!surv && nextQ >= 17.f) sandboxFellTree(t, c);
+        c.deep = 1 + a + 4 * std::min(17.f, nextQ);
       }
       deed[0] = 9;
       sound.rock = 0.5f * loud();
@@ -83,6 +85,43 @@ void Game::bite(const planet::Wood::Tree& t, const std::array<int, 3>& who, cons
     }
   }
   w.dirty = w.now = W.dirty = true;
+}
+
+// Sandbox tree felling uses the shared headless tree module: the trunk becomes planet-anchored log records in the
+// sandbox store, and each new record becomes an engine log body through the normal sandbox spawn queue.
+void Game::sandboxFellTree(const planet::Wood::Tree& t, const planet::Cut& c) {
+  if (surv || planet::body || W.chart.id == 0) return;
+  double height = 0.0, baseRadius = 0.0, topRadius = 0.0;
+  if (t.kind >= 26) {
+    const planet::Bole o(t.kind, t.breed, t.y, t.size);
+    height = o.top;
+    baseRadius = o.thick;
+    topRadius = o.thick * 0.35;
+  } else {
+    const planet::Palm p(t.kind, t.y, t.size);
+    height = p.H;
+    baseRadius = p.thick(0.f);
+    topRadius = p.thick(1.f);
+  }
+  if (!(height > 0.1) || !(baseRadius > topRadius) || topRadius <= 0.0) return;
+  sandbox::Tree tree;
+  tree.base = sandbox::PlanetAnchor{ t.n.x, t.n.y, t.n.z, t.y };
+  tree.height = height;
+  tree.baseRadius = baseRadius;
+  tree.topRadius = topRadius;
+  sandbox::AnalyticAdapter world(planet::body);
+  const sandbox::TreeCutResult cut = sandbox::cutTreeToLogs(
+      world, sandboxStore, tree, std::cos(c.side), std::sin(c.side), sandbox::TreeLogLength, c.at, sandbox::LogState::Static);
+  if (!cut.ok) return;
+  for (const sandbox::LogRecord& log : cut.logs) {
+    const sandbox::PlanetAnchor mid{ log.a.nx + log.b.nx, log.a.ny + log.b.ny, log.a.nz + log.b.nz,
+                                     0.5 * (log.a.height + log.b.height) };
+    const double len = std::sqrt(mid.nx * mid.nx + mid.ny * mid.ny + mid.nz * mid.nz);
+    const sandbox::PlanetAnchor at{ mid.nx / len, mid.ny / len, mid.nz / len, mid.height };
+    float local[3];
+    sandboxLocal(at, local);
+    sandboxQueue.push_back(sandbox::logToEngineEdit(log, local));
+  }
 }
 
 // The laser on a trunk: drawn across it, it cuts it through at once; resting on it, it burns through in a moment. The tree falls away

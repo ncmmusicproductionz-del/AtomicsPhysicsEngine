@@ -7,7 +7,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 // this frame. Alpha: 1 the world, about 0.8 water, 0.5 something in your hands
 layout(set = 0, binding = 0) uniform sampler2D small;
-layout(set = 0, binding = 1) uniform sampler2D smallZ;  // its depth, 0.015 / distance
+layout(set = 0, binding = 1) uniform sampler2D smallZ;  // its depth, cameraNear() / distance
 // the average so far; alpha: how much light it holds, in thirds, and behind the point how much of it lies beyond an edge
 layout(set = 0, binding = 2) uniform sampler2D before;
 layout(set = 0, binding = 3, rgba16f) uniform image2D after;
@@ -61,12 +61,12 @@ vec2 corner(vec2 uv) { return min(uv * pc.g.res.xy, pc.g.res.xy - 0.5) / vec2(te
 
 float depthAt(vec2 uv) {
   float z = textureLod(smallZ, corner(uv), 0.0).x;
-  return z > 0.0 ? 0.015 / z : 1e6;
+  return z > 0.0 ? cameraNear() / z : 1e6;
 }
 
 vec3 placeOf(ivec2 q) {
   float z = texelFetch(smallZ, clamp(q, ivec2(0), ivec2(pc.g.res.xy) - 1), 0).x;
-  return dirOf((vec2(q) + 0.5 - pc.g.jit.xy) / pc.g.res.xy) * (z > 0.0 ? 0.015 / z : 1e6);
+  return dirOf((vec2(q) + 0.5 - pc.g.jit.xy) / pc.g.res.xy) * (z > 0.0 ? cameraNear() / z : 1e6);
 }
 
 float vn(vec2 p) {
@@ -109,7 +109,7 @@ float spread(float dist) {
 // the same for a pixel of the scene; 0 for what is in your hands
 float spreadOf(ivec2 q) {
   q = clamp(q, ivec2(0), ivec2(pc.g.res.xy) - 1);
-  float z = texelFetch(smallZ, q, 0).x, r = spread(z > 0.0 ? 0.015 / z : 1e6);
+  float z = texelFetch(smallZ, q, 0).x, r = spread(z > 0.0 ? cameraNear() / z : 1e6);
   if (abs(r) < 0.4) return r;
   float kind = texelFetch(small, q, 0).a;
   return kind > 0.2 && kind < 0.65 ? 0.0 : r;
@@ -161,7 +161,7 @@ void effects(ivec2 o) {
   if (o.x >= W || o.y >= (int(low.y) + 1) / 2 || W * (o.y + 1) > 1920 * 1088) return;
   ivec2 at = min(o * 2 + ivec2(int(pc.g.jit.w) & 1, (int(pc.g.jit.w) >> 1) & 1), ivec2(low) - 1);
   vec2 uv = (vec2(at) + 0.5) / low;
-  float z = texelFetch(smallZ, at, 0).x, kind = texelFetch(small, at, 0).a, d = z > 0.0 ? 0.015 / z : 1e6, open = 1.0, rays = 0.0;
+  float z = texelFetch(smallZ, at, 0).x, kind = texelFetch(small, at, 0).a, d = z > 0.0 ? cameraNear() / z : 1e6, open = 1.0, rays = 0.0;
   vec4 seen = vec4(0.0);
   vec3 rnd = hash3(speckle(vec2(at)), 61);
   bool under = pc.g.cam.y < pc.g.ST.d[1].y, mine = kind > 0.2 && kind < 0.65, water = !mine && kind < 0.92;
@@ -436,7 +436,7 @@ vec4 cloudFront(vec2 x, float beyond) {
   for (int k = 0; k < 9; k++) {
     ivec2 q = mid + ivec2(k % 3, k / 3) - 1;
     float z = texelFetch(smallZ, clamp(q, ivec2(0), last), 0).x;
-    e[k] = z > 0.0 ? 0.015 / z : 1e7;
+    e[k] = z > 0.0 ? cameraNear() / z : 1e7;
     vec2 d = vec2(q) + 0.5 - at;
     w[k] = exp(-1.6 * dot(d, d));
     lo = min(lo, e[k]);
@@ -583,7 +583,7 @@ void forDlss(ivec2 o) {
   vec2 was = x;
   if (!held && pc.g.wasP.w > 0.5) {
     vec3 v = dirOf(x);
-    if (z > 0.0) v = v * (0.015 / z) - pc.g.wasP.xyz;
+    if (z > 0.0) v = v * (cameraNear() / z) - pc.g.wasP.xyz;
     float f = dot(v, pc.g.wasF.xyz);
     if (f > 1e-4) was = 0.5 + 0.5 * vec2(dot(v, pc.g.wasR.xyz) * pc.g.fx, -dot(v, pc.g.wasU.xyz) * pc.g.fy) / f;
   }
@@ -685,7 +685,7 @@ void main() {
     if (pc.g.lens.z > 0.0) {
       ivec2 at = clamp(ivec2(floor((vec2(o) + 0.5) / full * low + pc.g.jit.xy)), ivec2(0), ivec2(low) - 1);
       float z = texelFetch(smallZ, at, 0).x;
-      float near = z > 0.0 ? smoothstep(9.0, 2.0, 0.015 / z) : 0.0;
+      float near = z > 0.0 ? smoothstep(9.0, 2.0, cameraNear() / z) : 0.0;
       float sharp = pc.g.lens.x > 0.0 ? 1.0 - smoothstep(0.6, 1.5, spreadOf(at)) : 1.0;
       float kd = 0.11 * clamp(pc.g.lens.z, 0.0, 2.0) * near * sharp;
       if (kd > 0.001) q = clamp(q + kd * (q - 0.25 * (n + s + w + r)), 0.0, 1.0);
@@ -794,7 +794,7 @@ void main() {
   bool mine = kind > 0.2 && kind < 0.65, water = !mine && kind < 0.92;
   if (!mine) {
     vec3 v = pc.g.fwd + pc.g.right * n.x / pc.g.fx - pc.g.up * n.y / pc.g.fy;
-    if (z > 0.0) v = v * (0.015 / z) - pc.g.wasP.xyz;
+    if (z > 0.0) v = v * (cameraNear() / z) - pc.g.wasP.xyz;
     float f = dot(v, pc.g.wasF.xyz);
     was = f > 1e-4 ? 0.5 + 0.5 * vec2(dot(v, pc.g.wasR.xyz) * pc.g.fx, -dot(v, pc.g.wasU.xyz) * pc.g.fy) / f : vec2(-1.0);
   }

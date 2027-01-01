@@ -28,6 +28,7 @@ struct LiquefactionParams {
   double saturationThreshold = 0.95;        // S_r gate; h_w covering the layer also satisfies saturation
   double minOverburdenDepthM = 1.0;         // shallow-zone bounds in Earth-equivalent metres (z_eq)
   double maxOverburdenDepthM = 20.0;
+  double maxLayerThicknessM = 50.0;          // local liquefiable layer thickness cap in physical metres
   double crrVeryLoose = 0.08;               // CRR at D_r = 0 for M_w = 7.5
   double crrDense = 0.35;                   // CRR at D_r = 1 for M_w = 7.5
   double msfReferenceMagnitude = 7.5;       // MSF = 1 at M_w 7.5

@@ -156,12 +156,18 @@ bool settingsRows(U& ui, Settings& s, int page, int cells, const char* dlss) {
       const float by = percent ? 100.f : 1.f;
       float p = v * by;
       ui.keyFor = &v;
+      bool moved = false;
       if (ui.sliderF(d.name, p, d.lo * by, d.hi * by, percent ? "%.0f %%" : d.kind == S::WHOLE ? "%.0f" : "%.2f")) {
         v = d.kind == S::SLIDER ? p : std::round(p) / by;
         changed = true;
+        moved = true;
         if (i == S::SCALE) s.v[S::AUTO] = 0;
       }
       ui.keyFor = nullptr;
+      if (i == S::WORLD_RADIUS && moved) {
+        const float gravity = (float)worldparams::gravityMps2ForRadiusKm(v);
+        s.v[S::GRAVITY] = std::clamp(gravity, S::D[S::GRAVITY].lo, S::D[S::GRAVITY].hi);
+      }
     }
     ui.cw = wide;
     explain(y, S::ABOUT[i]);

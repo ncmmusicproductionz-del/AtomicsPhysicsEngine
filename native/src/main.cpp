@@ -381,11 +381,15 @@ static void click(int button) {
   clickBox(StartMenu::Layout(ui.wide(), ui.tall()).button(button));
 }
 
-// open a game from the home screen: its card, then the mode screen's launch button
+// open a game from the home screen: its card, the mode screen's launch button, and the Create World window
 static void startGame(int go) {
   click(go);
   frames(1);  // let the mode screen draw, so startBox_ is the launch button
   clickBox(startMenu.startBox_);
+  if (startMenu.worldCreationOpen()) {
+    frames(1);  // let the Create World window draw, so createButtonBox_ is set
+    clickBox(startMenu.createButtonBox_);
+  }
 }
 
 // --shot check: every control on the Sandbox console and Tickets page, reported to docs\menu_nav.txt
@@ -439,6 +443,14 @@ static void menuNav() {
   clickBox(startMenu.sandboxPresetBox(ui, 0));
   wait(0.3);
   screenshot(L"native_menu_sandbox_calm");
+  clickBox(startMenu.startBox_);
+  frames(1);
+  say("Launch opens the Create World window on Earth's radius",
+      startMenu.worldCreationOpen() && std::fabs(startMenu.worldRadiusKm - 6371.0) < 0.5);
+  screenshot(L"native_menu_world_create");
+  clickBox(startMenu.createBackBox_);
+  frames(1);
+  say("Back closes the Create World window", !startMenu.worldCreationOpen());
   clickBox(startMenu.seedFieldBox(ui));
   startMenu.typeChar(L'a');
   startMenu.typeChar(L'b');

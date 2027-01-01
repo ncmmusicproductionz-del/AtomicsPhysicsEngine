@@ -55,8 +55,9 @@ double solveKepler(double meanAnomalyRad, double eccentricity, int steps = 3);
 // Evaluate the tilted, precessing ellipse at simulation time tS.
 OrbitState orbitState(const KeplerOrbit& orbit, double tS);
 
-// Earth-like lunar defaults: e = 0.0549, i = 5.145 degrees.
-KeplerOrbit moonOrbit(double semiMajorAxisM, double periodS, double nodePrecessionRadPerS = 0.0);
+// Earth-like lunar defaults: e = 0.0549, i = 5.145 degrees. The default arguments are the real Moon.
+KeplerOrbit moonOrbit(double semiMajorAxisM = 384400000.0, double periodS = 2360591.5,
+                      double nodePrecessionRadPerS = 0.0);
 
 // Phase of a body seen from its primary. planetToSunUnit points from primary to sun;
 // planetToMoonUnit points from primary to the moon.
@@ -96,9 +97,16 @@ struct SolarEclipse {
 SolarEclipse solarEclipse(Vec3 eyePositionM, Vec3 moonPositionM, Vec3 sunDirUnit, double moonRadiusM,
                           double sunRadiusM, double sunDistanceM);
 
-// Chosen for this engine's small worlds: the moon's angular radius crosses the sun's between
-// perigee and apogee, so both total and annular eclipses are possible.
+// Real Solar System values used by the eclipse helpers. The Moon's angular radius crosses the
+// Sun's between perigee and apogee, so both total and annular eclipses are physically possible.
+constexpr double kAuM = 149597870700.0;             // IAU 2012 astronomical unit
 constexpr double kSunRadiusM = 6.9634e8;
-constexpr double kSunDistanceM = 4.58e10;
+constexpr double kSunDistanceM = kAuM;
+constexpr double kEarthRadiusM = 6378137.0;
+constexpr double kMoonRadiusM = 1737400.0;
+constexpr double kMoonSemiMajorAxisM = 384400000.0;
+constexpr double kMoonEccentricity = 0.0549;
+constexpr double kMoonInclinationRad = 5.145 * DEG;
+constexpr double kMoonSiderealPeriodS = 2360591.5;
 
 }  // namespace sandbox::ephemeris

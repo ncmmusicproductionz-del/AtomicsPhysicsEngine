@@ -294,14 +294,25 @@ double LandslideModel::saturatedConductivityMps() const {
   return nonNegativeFinite(params_.saturatedConductivityFractionPerS) * radius_;
 }
 
+double LandslideModel::displacementCapM() const {
+  const double fractionCap = nonNegativeFinite(params_.maxDisplacementFraction) * radius_;
+  const double physicalCap = nonNegativeFinite(params_.maxDisplacementM);
+  if (fractionCap > 0.0 && physicalCap > 0.0) return std::min(fractionCap, physicalCap);
+  return fractionCap > 0.0 ? fractionCap : physicalCap;
+}
+
 double LandslideModel::bedrockDepthM(const D3& direction) const {
-  const double configured = nonNegativeFinite(params_.thicknessFraction) * radius_;
+  const double physicalCap = nonNegativeFinite(params_.maxThicknessM);
+  const double fraction = nonNegativeFinite(params_.thicknessFraction) * radius_;
+  const double configured = physicalCap > 0.0 ? std::min(fraction, physicalCap) : fraction;
   if (!world_ || !(configured > 0.0)) return configured;
   return sandbox::bedrockDepthM(*world_, direction, configured);
 }
 
 double LandslideModel::thicknessM(const D3& direction) const {
-  const double configured = nonNegativeFinite(params_.thicknessFraction) * radius_;
+  const double physicalCap = nonNegativeFinite(params_.maxThicknessM);
+  const double fraction = nonNegativeFinite(params_.thicknessFraction) * radius_;
+  const double configured = physicalCap > 0.0 ? std::min(fraction, physicalCap) : fraction;
   if (!params_.capThicknessAtBedrock || !world_ || !(configured > 0.0)) return configured;
   const double bedrock = sandbox::bedrockDepthM(*world_, direction, configured);
   if (std::isfinite(bedrock) && bedrock > 0.0 && bedrock < configured) return bedrock;
@@ -343,8 +354,9 @@ void LandslideModel::refresh(LandslideState& state, double slopeAngleRad, bool r
       landslideRunout(state.thicknessM, state.waterHeightM, slopeAngleRad, state.displacementM,
                       params_.dryAngleOfReposeRad, params_.wetAngleOfReposeRad, params_.mudflowSaturation);
   state.angleOfReposeRad = runout.angleOfReposeRad;
-  state.runoutM = runout.runoutM;
-  state.depositThicknessM = runout.depositThicknessM;
+  const double runoutCap = nonNegativeFinite(params_.maxRunoutM);
+  state.runoutM = runoutCap > 0.0 ? std::min(runout.runoutM, runoutCap) : runout.runoutM;
+  state.depositThicknessM = runoutCap > 0.0 ? std::min(runout.depositThicknessM, runoutCap) : runout.depositThicknessM;
   state.moundCrossSectionM2 = runout.moundCrossSectionM2;
   state.mudflow = runout.mudflow;
   if (state.factorOfSafety <= 1.0 || state.displacementM > 0.0) state.failed = true;
@@ -394,7 +406,7 @@ InfiniteSlopeResult LandslideModel::stepShaking(LandslideState& state, double dt
   }
   NewmarkState block{ state.displacementM, state.velocityMps };
   stepNewmarkBlock(block, dtSeconds, horizontalAccelerationMps2, result.criticalAccelerationMps2);
-  const double cap = nonNegativeFinite(params_.maxDisplacementFraction) * radius_;
+  const double cap = displacementCapM();
   if (cap > 0.0 && block.displacementM >= cap) {
     block.displacementM = cap;
     block.velocityMps = 0.0;
@@ -420,7 +432,7 @@ double LandslideModel::applyEarthquake(LandslideState& state, double magnitudeMw
   }
   NewmarkState block{ state.displacementM, state.velocityMps };
   integrateGroundMotion(block, motion, result.criticalAccelerationMps2, integrationStepSeconds);
-  const double cap = nonNegativeFinite(params_.maxDisplacementFraction) * radius_;
+  const double cap = displacementCapM();
   if (!std::isfinite(block.displacementM) || block.displacementM < state.displacementM) {
     block.displacementM = state.displacementM;
   }

@@ -24,6 +24,12 @@ inline void Beach::record(VkCommandBuffer v, Globals g, double dt) {
     vk::barrier(c, { vk::TRANSFER, vk::COPY_WRITE }, { vk::ALL_STAGES, vk::SHADER_READ });
     tunnelCopied = tunnelRevision;
   }
+  if (roadRevision != roadCopied) {
+    vk::copy(c, ROADVstage, ROADV);
+    vk::copy(c, ROADGstage, ROADG);
+    vk::barrier(c, { vk::TRANSFER, vk::COPY_WRITE }, { vk::ALL_STAGES, vk::SHADER_READ });
+    roadCopied = roadRevision;
+  }
   if (now.newWood) copyWood(c, now, WOOD);
   moveWindow(c, now);
   watchSky(c, now);
@@ -237,6 +243,8 @@ inline void Beach::setAddresses(Globals& g) const {
   g.CAVE = CAVE.at;
   g.TUNV = TUN.at;
   g.PORTAL = PORTAL.at;
+  g.ROADV = ROADV.at;
+  g.ROADG = ROADG.at;
 }
 
 // ---- the simulation
@@ -577,6 +585,7 @@ inline void Beach::drawWorld(VkCommandBuffer c, const Now& now) {
   }
   stamp();
 
+  drawRoad(c, under);
   if (tunnelDrawCount && tunnelDraw != nullptr) {
     vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, tunnelDraw);
     constants(c, push(0));
@@ -710,6 +719,16 @@ inline void Beach::drawGear(VkCommandBuffer c, const VkPipeline* p) {
     vkCmdDraw(c, 36, thingsHeld, 0, 0);
     constants(c, push(0));
   }
+}
+
+// the Bezier roads and embankments: vertices are read from ROADV by gl_VertexIndex, no vertex buffer is bound
+inline void Beach::drawRoad(VkCommandBuffer c, bool under) {
+  if (!roadVerts) return;
+  const VkPipeline p = under && roadDrawU ? roadDrawU : roadDraw;
+  if (!p) return;
+  vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+  constants(c, push(0));
+  vkCmdDraw(c, roadVerts, 1, 0, 0);
 }
 
 inline void Beach::drawCave(VkCommandBuffer c) {

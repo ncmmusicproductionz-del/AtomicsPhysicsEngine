@@ -119,6 +119,19 @@ void Game::sandboxTunnelUploadPortal() {
     const uint64_t bit = (uint64_t)mx + (uint64_t)N * (uint64_t)mz;
     if ((bit >> 5) < words) o[bit >> 5] |= 1u << (bit & 31);
   }
+  // road tunnels reuse the same portal mask: stamp only the cells at their mouths so the hillside stays intact overhead
+  const road::RoadNetwork& roadNet = road::network();
+  if (roadNet.body == planet::body && roadNet.chart.id == W.chart.id) {
+    std::vector<std::pair<int64_t, int64_t>> roadCells;
+    if (roadNet.tunnelMouthCells(sandbox::PortalCellSize, roadCells)) {
+      for (const auto& c : roadCells) {
+        const int64_t mx = ((c.first % N) + N) % N;
+        const int64_t mz = ((c.second % Wd) + Wd) % Wd;
+        const uint64_t bit = (uint64_t)mx + (uint64_t)N * (uint64_t)mz;
+        if ((bit >> 5) < words) o[bit >> 5] |= 1u << (bit & 31);
+      }
+    }
+  }
   sandboxPortalWords = words;
   beach.tunnelRevision++;
 }

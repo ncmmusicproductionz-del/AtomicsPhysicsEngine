@@ -753,6 +753,8 @@ void cursorInWindow(NativeWindow w, int& x, int& y);
 #define VK_UP 0x26
 #define VK_RIGHT 0x27
 #define VK_DOWN 0x28
+#define VK_PRIOR 0x21
+#define VK_NEXT 0x22
 #define VK_DELETE 0x2E
 #define VK_F1 0x70
 #define VK_F2 0x71

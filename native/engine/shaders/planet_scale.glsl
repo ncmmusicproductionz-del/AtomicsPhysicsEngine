@@ -6,7 +6,7 @@
 // planet radius (m), its allowed range for world creation, and the radius the noise frequencies were made for
 #define ATOMICS_PLANET_RADIUS 600000.0
 #define ATOMICS_PLANET_MIN_RADIUS 120000.0
-#define ATOMICS_PLANET_MAX_RADIUS 1200000.0
+#define ATOMICS_PLANET_MAX_RADIUS 10000000.0
 #define ATOMICS_PLANET_REF_RADIUS 120000.0
 // the moon does not change
 #define ATOMICS_MOON_RADIUS 31700.0

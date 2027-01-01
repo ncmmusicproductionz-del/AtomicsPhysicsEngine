@@ -247,7 +247,7 @@ void Game::blastSeen(Vec3 p, float s) {
       if (std::hypot(p.x - eye.x, p.z - eye.z) < 120) hitStop = 0.14f;
     }
   }
-  const bool air = planet::body != 1 && planet::body != planet::ROCK || bubble;
+  const bool air = planet::hasAir(planet::body) && planet::body != 1 && planet::body != planet::ROCK || bubble;
   if (!bubble && s > 0.8f && p.y - float(groundAt(p.x, p.z)) < 1.2f * R && p.y > -W.datum - 0.5) {
     const Vec3 foot{ p.x, groundAt(p.x, p.z), p.z };
     if (air) start(DUST, foot, R, s, 3.5f + 0.8f * R, {}, {}, 0, 0.05f);
@@ -997,6 +997,11 @@ void Game::powerPanels(int w, int h) {
     const float x = (w - ui.textW(told)) / 2.f, y = h * 0.16f;
     ui.chip(x - 10, y - 5, ui.textW(told) + 20.f, ui.lineH + 10.f, 0.75f * std::clamp(toldFor * 2, 0.f, 1.f));
     ui.text(x, y, told, 1, 1, 1, std::clamp(toldFor * 2, 0.f, 1.f));
+  }
+  if (roadToolInfo[0]) {
+    const float x = 16.f, y = h - ui.lineH - 14.f, tw = ui.textW(roadToolInfo);
+    ui.chip(x, y, tw + 16.f, ui.lineH + 8.f, 0.72f);
+    ui.text(x + 8.f, y + 4.f, roadToolInfo, 0.95f, 0.98f, 1.f);
   }
   char t[260];
   if (picked > 0) snprintf(t, sizeof t, "%s: %s   Y = use   O / I = other   Tab = list", POWER[power].name, POWER[power].what);

@@ -79,6 +79,7 @@ struct Running {
 // the global namespace, so their types match the separately compiled sandbox .cpp files.
 #include "../sandbox/adapter.h"
 #include "../sandbox/edit_store.h"
+#include "../sandbox/enso.h"
 #include "../sandbox/ephemeris.h"
 #include "../sandbox/geology.h"
 #include "../sandbox/interaction.h"
@@ -97,10 +98,19 @@ struct Running {
 #include "../sandbox/recipes.h"
 #include "../sandbox/sandbox_file.h"
 #include "../sandbox/seasons.h"
+#include "../sandbox/sinkhole.h"
 #include "../sandbox/tunnel.h"
 #include "../sandbox/universe.h"
 #include "../sandbox/tunnel_mesh.h"
 #include "../sandbox/cave_gen.h"
+#include "../sandbox/surface_lod.h"
+#include "../sandbox/atmosphere.h"
+#include "../sandbox/vehicle.h"
+#include "../sandbox/trees.h"
+#include "../sandbox/crafting.h"
+#include "../sandbox/solar_system.h"
+#include "../sandbox/star_system.h"
+#include "../sandbox/proc_audio.hpp"
 #include "sandbox_sink.h"
 
 namespace beachgame {
@@ -157,6 +167,7 @@ namespace beachgame {
 #include "felling.inc"
 #include "homestead.inc"
 #include "charts.inc"
+#include "road.inc"
 #include "sandbox.inc"
 #include "tunnel.inc"
 #include "frame.inc"
@@ -192,6 +203,13 @@ bool loaded() { return made != nullptr; }
 double worldRadiusKm() { return planet::worldRadius / 1000.0; }
 
 void setWorldRadiusKm(double km) { planet::setWorldRadius(km * 1000.0); }
+
+// Solar System scale: 1.0 is true 1:1 radii and distances.
+double planetScale() { return solarPlanetScale; }
+void setPlanetScale(double scale) {
+  if (!std::isfinite(scale) || scale <= 0.0) scale = 1.0;
+  solarPlanetScale = scale;
+}
 
 // at the start: what is in this PC, and the quality that goes with it. Settings you made yourself are never touched
 static void scanPc(const platform::Path& saves) {

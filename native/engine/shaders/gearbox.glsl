@@ -55,5 +55,5 @@ void main() {
                        dot(turnedBy(q, vec3(0.0, 0.0, 1.0)), pc.g.fwd))), h) * o.size + 0.004;
 #endif
   float along = dot(w, pc.g.fwd), nearest = max(z - deep_, 0.016);
-  gl_Position = shifted(vec4(dot(w, pc.g.right) * pc.g.fx, -dot(w, pc.g.up) * pc.g.fy, along * 0.015 / nearest, along));
+  gl_Position = shifted(vec4(dot(w, pc.g.right) * pc.g.fx, -dot(w, pc.g.up) * pc.g.fy, along * cameraNear() / nearest, along));
 }

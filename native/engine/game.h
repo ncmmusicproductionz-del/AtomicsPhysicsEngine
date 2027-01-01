@@ -372,8 +372,34 @@ struct Game {
   float loud() const { return mute ? 0.f : set_[Settings::VOLUME] * (inSpace ? 0.18f : 1.f); }
 
   float groundAt(float x, float z) const {
-    return float(std::max(planet::height(W.chart.dir(x, z)), planet::body ? -1e9 : 0.0) - W.datum);
+    const planet::D3 n = W.chart.dir(x, z);
+    return float(std::max(road::height(n, planet::height(n)), planet::body ? -1e9 : 0.0) - W.datum);
   }
+
+  double terrainAt(const planet::D3& n) const { return road::height(n, planet::height(n)); }
+
+  // the road or embankment height under x, z, when a road touches that place
+  bool roadGround(float x, float z, float& out) const {
+    const planet::D3 n = W.chart.dir(x, z);
+    bool on = false;
+    const double h = road::height(n, planet::height(n), &on);
+    if (!on) return false;
+    out = float(std::max(h, planet::body ? -1e9 : 0.0) - W.datum);
+    return true;
+  }
+
+  // road.inc
+  uint64_t roadChart = 0;
+  bool roadToolOn = false, roadHasStart = false, roadToolPrevL = false, roadToolPrevR = false;
+  double roadStartX = 0, roadStartZ = 0;
+  uint32_t roadMarkPreset = road::kMarkAll;  // marking rule for new junctions and split nodes
+  char roadToolInfo[200] = {};  // live preview line for the road tool HUD
+  void makeRoads();
+  void updateRoadMesh();
+  bool roadRaycast(double& x, double& z, float maxDist = 140.f) const;  // ray onto H_final in the view chart
+  void updateRoadPreview();  // live snapped point, snap type, elevation and pending geometry
+  void roadTool(float dt);  // road placement and edit tool (F6) and marking editor (F8)
+  void roadTraffic(float dt);  // lane-graph autonomous traffic (F10)
 
   bool playable() const { return beach.live() && (beach.liveFrames > 4); }
 
@@ -438,6 +464,7 @@ struct Game {
   float axeBite = 1;  // how deep a blow goes against that of a stone axe
 
   void bite(const planet::Wood::Tree& t, const std::array<int, 3>& who, const float* s);
+  void sandboxFellTree(const planet::Wood::Tree& t, const planet::Cut& c);
   void topple(const planet::Wood::Tree& t, const Fell& f);
   void tipOn(float dt);
   void trunkSolids();
@@ -820,6 +847,10 @@ struct Game {
   std::unique_ptr<sandbox::AnalyticAdapter> tectAdapter;       // world interface for the geology strata
   std::unique_ptr<sandbox::LandslideModel> tectSlopeModel;     // Section 6 infinite-slope, rain and Newmark model
   std::unique_ptr<sandbox::LiquefactionModel> tectLiquefaction;  // Section 7 cyclic pore-pressure and sand-boil model
+  std::unique_ptr<sandbox::EnsoModel> tectEnso;                // equatorial ocean-atmosphere oscillator
+  sandbox::EnsoState tectEnsoState;
+  sandbox::SinkholeCoverState tectSinkhole;                    // Section 8 cover-collapse coupling state
+  double tectEnsoClock = 0.0, tectEnsoT_E = 0.0, tectEnsoRainMult = 1.0, tectEnsoDipole = 0.0;
   bool tectSlopeReady = false, tectSlopeRooted = true;
   bool tectLiquefiedAnnounced = false, tectSandBoilSeen = false;
   sandbox::LandslideState tectSlope;

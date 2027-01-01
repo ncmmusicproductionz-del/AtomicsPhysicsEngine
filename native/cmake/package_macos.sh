@@ -12,7 +12,6 @@ root="$dist/$name"
 rm -rf "$root"
 mkdir -p "$root/lib"
 cp "$binary" "$root/AtomicsEngine"
-cp native/sound/real.pack "$root/"
 
 # Directories searched for @rpath libraries copied out of Homebrew packages.
 search="$(dirname "$binary")"

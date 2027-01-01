@@ -308,7 +308,7 @@ void main() {
       col = mix(col, wc, clamp(dw.x * 8.0, 0.0, 0.88));
     }
   }
-  gl_FragDepth = 0.015 / (t * dot(d, pc.g.fwd));
+  gl_FragDepth = cameraNear() / (t * dot(d, pc.g.fwd));
   // lakes mirror the land (upscale.comp)
   o = vec4(finish(col, P), mat == M_LAKE && top ? 0.945 : 1.0);
 }

@@ -785,6 +785,23 @@ void Game::craftDone() {
   const Sv::Recipe& r = Sv::BOOK[s.making];
   if (r.where == Sv::JOB) jobDone(r.makes);
   else if (s.can(r)) {
+    // Stone tools and fired clay follow the shared headless crafting rules.
+    bool craftRuleOk = true;
+    if (r.makes == Sv::AXE || r.makes == Sv::PICK) {
+      sandbox::ItemLedger ledger;
+      ledger.add(sandbox::Material::StoneShard, uint32_t(std::max(0, s.have[Sv::STONE])));
+      const sandbox::KnapTool tool = r.makes == Sv::AXE ? sandbox::KnapTool::Axe : sandbox::KnapTool::ProspectingPick;
+      craftRuleOk = sandbox::knapStoneTool(tool, ledger).ok;
+    } else if (r.makes == Sv::H_BOWL || r.makes == Sv::H_JUG || r.makes == Sv::H_CUPS || r.makes == Sv::H_POT) {
+      sandbox::ItemLedger ledger;
+      ledger.add(sandbox::CraftItem::Clay, uint32_t(std::max(0, s.have[Sv::CLAY]) * 2));
+      craftRuleOk = sandbox::formClay(sandbox::ClayForm::Bowl, 1, ledger).ok;
+    }
+    if (!craftRuleOk) {
+      tell("The material will not take that shape.", 2.5f);
+      s.making = -1;
+      return;
+    }
     s.pay(r);
     gain(r.makes, r.n);
     if (Sv::held(r.makes)) s.hand = r.makes;

@@ -808,6 +808,6 @@ void main() {
 
   // the eyes are not yet used to the dark: it opens up as they are
   col *= 1.0 - 0.82 * headF(3);
-  gl_FragDepth = 0.015 / max(seenT * dot(d, pc.g.fwd), 1e-4);
+  gl_FragDepth = cameraNear() / max(seenT * dot(d, pc.g.fwd), 1e-4);
   o = vec4(display(col, gl_FragCoord.xy), water ? 0.945 : 1.0);
 }

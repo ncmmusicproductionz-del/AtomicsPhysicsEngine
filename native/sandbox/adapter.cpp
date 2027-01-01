@@ -25,6 +25,7 @@
 // Reuse the engine's double-precision planet formulas. planet.h is not self-contained, so the standard headers above come
 // first. planet.h is read here only; nothing in native/beach is changed.
 #include "../engine/planet.h"
+#include "../engine/road.h"
 
 namespace sandbox {
 namespace {
@@ -122,7 +123,13 @@ void AnalyticAdapter::axesAt(const PlanetAnchor& a, double cx[3], double cz[3]) 
 
 double AnalyticAdapter::groundHeight(const PlanetAnchor& a) const {
   use();
-  return planet::height(dirOf(a));
+  const planet::D3 n = dirOf(a);
+  return road::height(n, planet::height(n));
+}
+
+double AnalyticAdapter::surfaceGravityMps2(const PlanetAnchor&) const {
+  use();
+  return 9.80665 * planet::pullOf(body_);
 }
 
 void AnalyticAdapter::planetPoint(const PlanetAnchor& a, double& x, double& y, double& z) const {

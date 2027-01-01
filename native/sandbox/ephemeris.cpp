@@ -74,8 +74,8 @@ OrbitState orbitState(const KeplerOrbit& orbit, double tS) {
 KeplerOrbit moonOrbit(double semiMajorAxisM, double periodS, double nodePrecessionRadPerS) {
   KeplerOrbit o;
   o.semiMajorAxisM = semiMajorAxisM;
-  o.eccentricity = 0.0549;
-  o.inclinationRad = 5.145 * DEG;
+  o.eccentricity = kMoonEccentricity;
+  o.inclinationRad = kMoonInclinationRad;
   o.periodS = periodS;
   o.nodePrecessionRadPerS = nodePrecessionRadPerS;
   return o;

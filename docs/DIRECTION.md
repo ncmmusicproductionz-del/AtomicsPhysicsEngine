@@ -1,24 +1,3 @@
-## Rules we hold to
-
-- No hitching: what takes long is spread over frames or done beside them.
-- Work is only left out where nobody can see the difference.
-- Every litre of ground and water is accounted for; the checks weigh it.
-- Checks: `AtomicsEngine.exe --beach-shot <name>` writes `docs/<name>.txt` and pictures. The names are in `runTests` in `main.cpp`. Run one at a time.
-
-### Mandatory 4-Platform Parity Rule
-
-Every change touching `platform/` or `platform/platform_api.hpp` MUST be applied across ALL FOUR targets in the same edit session:
-1. `platform/win32/` (Windows `x64`, MSVC)
-2. `platform/linux/` (Linux `x64`, GCC)
-3. `platform/macos/` (macOS `arm64`, Apple Clang)
-4. `platform/android/` (Android `arm64-v8a`, NDK Clang)
-
-Rules:
-- Never add default/empty fallback methods to `platform/platform_api.hpp` to bypass implementing a platform.
-- Never leave `TODO`, `stub`, or `#if 0` placeholders in any of the four platform directories.
-- If a feature is genuinely OS-specific (for example Winsock `WSAStartup`), still inspect and update the corresponding lifecycle hook in the other three modules and note why each is a deliberate no-op in `platform/<os>/PARITY.md`.
-- Do not report a task complete until `scripts/check_platform_parity.sh` exits `0`.
-
 ## Engine direction
 
 One whole planet, drawn and simulated by its own Vulkan engine, near photo realism, made by code and not by loaded files. The planet is the only map. The Sandbox game (powers, digging, building, Rime, Ember and the moon) and the Survival game (gathering, crafting, building, caves, industry) share the same engine, shaders and ground.

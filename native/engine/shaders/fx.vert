@@ -30,7 +30,7 @@ void main() {
     if (kind == 24 && q.y < 0.0) m += normalize(a - b) * w;
     vP = pc.g.cam + m + side * q.x * max(kind == 22 ? min(w, (B.y < 0.5 ? 0.0105 : 0.018) * length(m)) : w, least);
     vec3 e = vP - pc.g.cam;
-    gl_Position = shifted(vec4(dot(e, pc.g.right) * pc.g.fx, -dot(e, pc.g.up) * pc.g.fy, 0.015, dot(e, pc.g.fwd)));
+    gl_Position = shifted(vec4(dot(e, pc.g.right) * pc.g.fx, -dot(e, pc.g.up) * pc.g.fy, cameraNear(), dot(e, pc.g.fwd)));
     return;
   }
   float R = B.x, h = kind == 1                ? 5.0 * R
@@ -52,7 +52,7 @@ void main() {
   if (l < 1.5 * h) {
     float w = 0.4;
     vP = pc.g.cam + pc.g.fwd + pc.g.right * q.x / pc.g.fx - pc.g.up * q.y / pc.g.fy;
-    gl_Position = vec4(q * w, 0.015, w);
+    gl_Position = vec4(q * w, cameraNear(), w);
     return;
   }
   vec3 f = d / l, x = normalize(cross(f, vec3(1e-4, 1, 1e-4))), y = cross(x, f);
@@ -60,5 +60,5 @@ void main() {
   vP = c + (x * q.x + y * q.y) * h * grow;
   vec3 e = vP - pc.g.cam;
   float z = dot(e, pc.g.fwd);
-  gl_Position = shifted(vec4(dot(e, pc.g.right) * pc.g.fx, -dot(e, pc.g.up) * pc.g.fy, 0.015, z));
+  gl_Position = shifted(vec4(dot(e, pc.g.right) * pc.g.fx, -dot(e, pc.g.up) * pc.g.fy, cameraNear(), z));
 }

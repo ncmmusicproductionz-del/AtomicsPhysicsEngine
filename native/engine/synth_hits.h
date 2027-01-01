@@ -68,26 +68,35 @@ struct Stone {
 
 // ---- a blast: the shock, a push of air that sinks below hearing, and a long roll that grows duller as the fire cools
 struct Blast {
-  float power = 0, t = 0, phase = 0;
+  float power = 0, t = 0, phase = 0, wait = 0, open = 1;
   Low a, b, c, d, slow;
 
-  void go(float e) {
+  // distance in metres: the sound arrives after distance / 343 s and loses its high notes in the air
+  void go(float e, float distance = 0) {
     if (e < power * std::exp(-t * 1.5f)) return;  // a louder one is still at work
+    const float d = std::max(0.f, distance);
     power = e;
     t = phase = 0;
+    wait = d / 343.0f;
+    open = std::clamp(std::exp(-d / 600.0f), 0.12f, 1.f);
   }
 
   void add(Ear& ear, const Noise& n) {
     if (power <= 0) return;
+    if (wait > 0) {
+      wait -= DT;
+      return;
+    }
     t += DT;
     const float shock = std::exp(-t * 55),
                 roll = std::min(1.f, t * 90) * (0.75f * std::exp(-t * 3.2f) + 0.30f * std::exp(-t * 0.95f)),
-                k = cut(70 + 2600 * std::exp(-t * 7) + 260 * std::exp(-t * 1.2f)), rumble = 1 + 9 * slow(n.l, cut(7));
+                k = cut((70 + 2600 * std::exp(-t * 7) + 260 * std::exp(-t * 1.2f)) * (0.2f + 0.8f * open)),
+                rumble = 1 + 9 * slow(n.l, cut(7));
     phase += (26 + 46 * std::exp(-t * 9)) * DT;
     const float push = std::sin(TAU * phase) * std::exp(-t * 4.5f) * std::min(1.f, t * 300) * 0.85f,
-                loud = power * roll * std::fabs(rumble) * 3.4f;
-    ear.l += power * (push + n.l * shock * 0.9f) + b(a(n.l, k), k) * loud;
-    ear.r += power * (push + n.r * shock * 0.9f) + d(c(n.r, k), k) * loud;
+                loud = power * roll * std::fabs(rumble) * 3.4f * (0.35f + 0.65f * open);
+    ear.l += power * (push + n.l * shock * 0.9f * open) + b(a(n.l, k), k) * loud;
+    ear.r += power * (push + n.r * shock * 0.9f * open) + d(c(n.r, k), k) * loud;
     if (t > 7) power = 0;
   }
 };

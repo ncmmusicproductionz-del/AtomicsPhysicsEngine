@@ -201,6 +201,9 @@ layout(buffer_reference, scalar) buffer Globals {
   // lavaC = latent heat of fusion, latent heat of vaporization, reference temperature, temperature
   // lavaD = heat capacity, thermal conductivity, freezing rate, melting rate
   vec4 lavaA, lavaB, lavaC, lavaD;
+  // the road and embankment strips (three vec4 per vertex: local x, height, local z, kind; normal xyz, lateral distance;
+  // s, w, half width, distance to the segment end) and the terrain-override samples of the road network
+  V4 ROADV, ROADG;
 };
 
 layout(push_constant, scalar) uniform PC {
@@ -406,16 +409,154 @@ vec2 windAt(vec2 p) { return pc.g.wind.xy * pc.g.wind.z * gustAt(p); }
 
 #include "planetground.glsl"
 
+// Reversed-Z camera near distance: 1 m on foot and gently larger high above the ground (cameraNearDistanceM).
+float cameraNear() { return max(1.0, PL.build[27]); }
+
 float SEA() { return PL.sea; }  // height of the still sea
 
 // made: the height this cell had at first (M.w). Ice, or the hole somebody made in it
 bool iceCell(float made) { return !LUNA && PL.clime.w > 0.2 && abs(made - PL.sea - ICE) < 1e-3; }
 
+// Bezier roads and junction pads in view-chart metres, uploaded by Game::updateRoadMesh. Header record 0 is the padded
+// bounding box (min x, min z, max x, max z), record 1 starts with the record count. Every record is two vec4:
+// (x, z, tangent x, tangent z) and (height - datum, half width, repose, segment code; -1 for a junction pad).
+// Returns H_final: flat roadbed, smoothstep banks blended toward the closest deck height, combined over overlaps.
+float roadSurface(vec2 p, float hTerrain) {
+  const int n = int(pc.g.ROADG.d[1].x);
+  if (n <= 0) return hTerrain;
+  const vec4 bb = pc.g.ROADG.d[0];
+  if (p.x < bb.x || p.x > bb.z || p.y < bb.y || p.y > bb.w) return hTerrain;
+  float sumW = 0.0, sumH = 0.0, maxW = 0.0, fullW = 0.0, fullH = 0.0;
+  for (int i = 0; i < n;) {
+    const vec4 a0 = pc.g.ROADG.d[2 + 2 * i];
+    const vec4 b0 = pc.g.ROADG.d[3 + 2 * i];
+    float w = 0.0, deck = 0.0, W = b0.y, reps = b0.z;
+    bool has = false, bridge = false, wall = false;
+    if (b0.w <= -4.5) {
+      i++;  // custom marking records (-10..-15) do not change the terrain
+      continue;
+    }
+    if (b0.w <= -3.5) {
+      // flat roadside lot pad: (centre x, z, cos yaw, sin yaw), (half length, half width, height, -4)
+      const vec2 d = p - a0.xy;
+      const vec2 t = a0.zw, side = vec2(-t.y, t.x);
+      const vec2 l = vec2(dot(d, t), dot(d, side));
+      if (abs(l.x) <= b0.x && abs(l.y) <= b0.y) {
+        sumW += 1.0;
+        sumH += b0.z;
+        maxW = max(maxW, 1.0);
+        fullW += 1.0;
+        fullH += b0.z;
+      }
+      i++;
+      continue;
+    }
+    if (b0.w < -2.5) {
+      i++;  // pad arm records (-3) are read by their pad header
+      continue;
+    }
+    if (b0.w < -1.5) {
+      i++;  // junction polygon vertex records (-2) are read by their pad header
+      continue;
+    }
+    if (b0.w < -0.5) {
+      // junction pad: flat inside its convex polygon, smoothstep bank outside it
+      const int k = int(a0.z + 0.5);
+      bool inside = true;
+      float d = 1e30;
+      for (int e = 0; e < k; e++) {
+        const vec2 A = pc.g.ROADG.d[2 + 2 * (i + 1 + e)].xy;
+        const vec2 B = pc.g.ROADG.d[2 + 2 * (i + 1 + (e + 1) % k)].xy;
+        const vec2 E = B - A;
+        if (E.x * (p.y - A.y) - E.y * (p.x - A.x) < -1e-4) inside = false;
+        const float l2 = dot(E, E);
+        const float t = l2 > 1e-12 ? clamp(dot(p - A, E) / l2, 0.0, 1.0) : 0.0;
+        d = min(d, distance(p, A + E * t));
+      }
+      w = inside ? 0.0 : d;
+      W = 0.0;
+      deck = b0.x;
+      has = true;
+      i += 1 + k;
+    } else {
+      // nearest sample pair of this segment only: one deck contribution per segment and junction pad
+      const float code = b0.w;
+      vec4 a = a0, b = b0;
+      float bestD2 = 1e30, bestOver = 1e30, flag = 0.0;
+      int j = i;
+      while (j + 1 < n) {
+        const vec4 a2 = pc.g.ROADG.d[2 + 2 * (j + 1)];
+        const vec4 b2 = pc.g.ROADG.d[3 + 2 * (j + 1)];
+        if (b2.w != code) break;
+        const vec2 dd = a2.xy - a.xy;
+        const float l2 = dot(dd, dd);
+        if (l2 <= 1e-12) { a = a2; b = b2; j++; continue; }
+        const float raw = dot(p - a.xy, dd) / l2;
+        const float t = clamp(raw, 0.0, 1.0);
+        const float over = (raw < 0.0 ? -raw : raw > 1.0 ? raw - 1.0 : 0.0) * sqrt(l2);
+        const vec2 c = a.xy + dd * t;
+        const vec2 n1 = vec2(-a.w, a.z), n2 = vec2(-a2.w, a2.z), nn = n1 + (n2 - n1) * t;
+        const float nl = length(nn);
+        const vec2 normal = nl > 1e-6 ? nn / nl : vec2(0.0, 1.0);
+        const vec2 diff = p - c;
+        const float d2 = dot(diff, diff);
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestOver = over;
+          w = dot(diff, normal);
+          deck = mix(b.x, b2.x, t);
+          flag = mix(b.z, b2.z, t);
+        }
+        a = a2;
+        b = b2;
+        j++;
+      }
+      has = bestD2 < 1e30 && bestOver <= 0.5;
+      if (has && flag <= -500.0) has = false;  // tunnel: the hillside surface stays intact overhead
+      if (has && flag < -0.5) {  // decode the mode flag stored in the sign of repose
+        bridge = flag > -50.0;
+        wall = !bridge;
+        reps = bridge ? -flag : -(flag + 50.0);
+      }
+      i = j + 1;
+    }
+    if (!has) continue;
+    const float aw = abs(w);
+    const float E = bridge ? 0.0 : wall ? 0.45 : min(reps * abs(deck - hTerrain), 80.0);
+    float wt = 0.0;
+    if (aw <= W) {
+      wt = 1.0;
+    } else if (E <= 1e-5 || aw >= W + E) {
+      wt = 0.0;
+    } else {
+      const float u = (aw - W) / E;
+      wt = 1.0 - u * u * (3.0 - 2.0 * u);
+    }
+    if (wt > 0.0) {
+      sumW += wt;
+      sumH += wt * deck;
+      maxW = max(maxW, wt);
+      if (wt >= 0.999) {  // inside a deck: weight by closeness so the nearest road wins
+        float cw = 1.0;
+        if (W > 0.5) {
+          const float f = min(aw / W, 1.0);
+          cw = (1.0 - f * f) * (1.0 - f * f);
+        }
+        fullW += cw;
+        fullH += cw * deck;
+      }
+    }
+  }
+  if (fullW > 0.0) return fullH / fullW;  // a roadbed or junction interior wins over a bank
+  if (sumW <= 0.0) return hTerrain;
+  return hTerrain + maxW * (sumH / sumW - hTerrain);
+}
+
 // the untouched land. Sea level is SEA().
 float sand0(vec2 p) {
   Earth e = earthAt(chartStep(p), DX);
   shelf(e.y, e.g);
-  return e.y + PL.sea;
+  return roadSurface(p, e.y + PL.sea);
 }
 
 // what the untouched ground is made of, `depth` metres below its surface: dirt, gravel, moss; the rest is sand

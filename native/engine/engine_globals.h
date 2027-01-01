@@ -85,9 +85,11 @@ struct Globals {
   // lavaC = latent heat of fusion, latent heat of vaporization, reference temperature, temperature
   // lavaD = heat capacity, thermal conductivity, freezing rate, melting rate
   float lavaA[4], lavaB[4], lavaC[4], lavaD[4];
+  VkDeviceAddress ROADV;       // road, bank and junction strip vertices (three vec4 each)
+  VkDeviceAddress ROADG;       // road terrain-override samples and junction pads (two vec4 each, behind a 2 vec4 header)
 };
 
-static_assert(sizeof(Globals) == 2816);
+static_assert(sizeof(Globals) == 2832);
 static_assert(offsetof(Globals, TUNV) == offsetof(Globals, CAVE) + sizeof(VkDeviceAddress));
 static_assert(offsetof(Globals, PORTAL) == offsetof(Globals, TUNV) + sizeof(VkDeviceAddress));
 static_assert(offsetof(Globals, tunnelLamp) == offsetof(Globals, PORTAL) + sizeof(VkDeviceAddress));
@@ -103,4 +105,6 @@ static_assert(offsetof(Globals, moonState) + sizeof(Globals::moonState) == offse
 static_assert(offsetof(Globals, lavaA) + sizeof(Globals::lavaA) == offsetof(Globals, lavaB));
 static_assert(offsetof(Globals, lavaB) + sizeof(Globals::lavaB) == offsetof(Globals, lavaC));
 static_assert(offsetof(Globals, lavaC) + sizeof(Globals::lavaC) == offsetof(Globals, lavaD));
-static_assert(offsetof(Globals, lavaD) + sizeof(Globals::lavaD) == sizeof(Globals));
+static_assert(offsetof(Globals, lavaD) + sizeof(Globals::lavaD) == offsetof(Globals, ROADV));
+static_assert(offsetof(Globals, ROADG) == offsetof(Globals, ROADV) + sizeof(VkDeviceAddress));
+static_assert(offsetof(Globals, ROADG) + sizeof(VkDeviceAddress) == sizeof(Globals));

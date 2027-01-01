@@ -176,7 +176,7 @@ void main() {
     float opening = mouthPortal(c, d, hit ? t : end, is.seed, is.pose);
     if (hit) shown = opening;
     else if (opening < end - 0.01) {  // nothing was met in the dark
-      gl_FragDepth = clamp(0.015 / max(opening * is.size * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
+      gl_FragDepth = clamp(cameraNear() / max(opening * is.size * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
       o = vec4(display(vec3(0.0006), gl_FragCoord.xy), 1.0);
       return;
     }
@@ -189,7 +189,7 @@ void main() {
     vec3 on = c + d * tg;
     if (tg > 0.0 && all(greaterThanEqual(on.xz, low.xz)) && all(lessThanEqual(on.xz, high.xz)) &&
         hash3(speckle(gl_FragCoord.xy), 11).x < kindShade(kind, on, is.pose)) {
-      gl_FragDepth = clamp(0.015 / max(tg * is.size * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
+      gl_FragDepth = clamp(cameraNear() / max(tg * is.size * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
       o = vec4(finish(vec3(0.004), base + R * (on * is.size)), 1.0);
       return;
     }
@@ -223,7 +223,7 @@ void main() {
 #endif
   vec3 P = base + R * (x * is.size);
   if (hit) shown = min(shown, t);
-  gl_FragDepth = clamp(0.015 / max(shown * is.size * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
+  gl_FragDepth = clamp(cameraNear() / max(shown * is.size * dot(D, pc.g.fwd), 1e-4), 0.0, 1.0);
   if (ghost) {
     vec3 tint = is.glow > -1.5 ? vec3(0.10, 0.75, 0.22) : vec3(0.85, 0.10, 0.06);
     o = vec4(display(tint * (0.25 + 0.55 * abs(dot(n, V))), gl_FragCoord.xy), held ? 0.5 : 1.0);

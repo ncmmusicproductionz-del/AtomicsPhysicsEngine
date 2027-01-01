@@ -416,7 +416,12 @@ void Game::forgeTick(float dt) {
     if (canSmelt) {
       const sandbox::Substance sub = chargeSubstance(f.ore);
       const sandbox::BulkProperties bp = sandbox::bulkProperties(sub, forgeAmbientK());
-      const double meltK = bp.meltingPointK, latent = bp.latentHeatFusionJPerKg;
+      const sandbox::SmeltMethod method = f.ore == Sv::IRON ? sandbox::SmeltMethod::Bloomery : sandbox::SmeltMethod::Crucible;
+      const sandbox::Material oreMat = f.ore == Sv::IRON      ? sandbox::Material::IronOre
+                                       : f.ore == Sv::COPPER_ORE ? sandbox::Material::CopperOre
+                                                                 : sandbox::Material::None;
+      const sandbox::SmeltRecipe* recipe = sandbox::smeltRecipe(method, oreMat);
+      const double meltK = recipe ? recipe->temperatureC + 273.15 : bp.meltingPointK, latent = bp.latentHeatFusionJPerKg;
       if (f.chargeT < 0) f.chargeT = forgeAmbientK(), f.melted = 0, f.done = 0;
       sandbox::ThermalBody cold(sub, ChargeMassKg, forgeAmbientK());
       sandbox::ThermalBody liquid(sub, ChargeMassKg, meltK);

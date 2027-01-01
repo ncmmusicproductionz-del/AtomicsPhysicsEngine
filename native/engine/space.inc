@@ -1,5 +1,6 @@
 // Far out, where there is no up: flying there, where the moon and the planet are, and going from one to the other. Part of struct
 // Game (game.h).
+#include "../sandbox/space_flight.h"
 
 Vec3 Game::right() const {
   const Vec3 a{ -std::cos(yaw), 0, std::sin(yaw) };
@@ -13,7 +14,7 @@ bool Game::deep() const {
   if (!fly || editing) return false;
   if (bubble) return true;
   if (beach.live()) return false;
-  static constexpr double UP[planet::BODIES] = { 20000, 7000, 4500, 4500, 0 };
+  static constexpr double UP[planet::BODIES] = { 20000, 7000, 4500, 4500, 0, 7000, 7000, 7000, 7000, 7000, 7000, 7000, 7000 };
   return eye.y + W.datum > (planet::body == planet::ROCK ? planet::R * 0.75 : planet::wild && !planet::body ? 9000 : UP[planet::body]);
 }
 
@@ -88,19 +89,25 @@ void Game::spaceMove(float dt, float f, float r) {
     return;
   }
   const D3 p = standAt();
-  static constexpr double GROUND[planet::BODIES] = { 0, 2500, 900, 900, 0 };  // land may stand as high as this
+  static constexpr double GROUND[planet::BODIES] = { 0, 2500, 900, 900, 0, 3500, 3500, 3500, 3500, 3500, 3500, 3500, 3500 };  // land may stand as high as this
   double near_ = std::sqrt(planet::dot(p, p)) - planet::R - (planet::body == planet::ROCK ? 0.25 * planet::R : GROUND[planet::body]);
-  for (int b = 0; b < planet::ROCK; b++) {
-    if (!planet::has(b)) continue;
+  for (int b = 0; b < planet::BODIES; b++) {
+    if (b == planet::ROCK || !planet::has(b)) continue;
     const D3 o = wayTo(b);
     if (b != planet::body) near_ = std::min(near_, std::sqrt(planet::dot(o, o)) - planet::RB[b] - GROUND[b]);
   }
   if (!rocks.empty()) near_ = std::min(near_, std::max(toRock(rocks[0]) - 1.25 * rocks[0].R, 1500.0));
   near_ = std::max(near_, 50.0);
-  const double most = 0.4 * near_ / std::max(dt, 1e-3f),
-               sp = std::min(std::clamp(0.8 * near_, 100.0, 120000.0) * pace * (in.key[VK_SHIFT] ? 3 : 1), most);
+  // The speed follows the clearance from the nearest surface: it grows in outer space without an upper cap and
+  // falls smoothly near the next body. Braking is quicker than acceleration, so the ship meets the falling target
+  // without overshooting.
+  const double mult = double(pace) * (in.key[VK_SHIFT] ? 3.0 : 1.0),
+               most = 0.4 * near_ / std::max(dt, 1e-3f),
+               sp = std::min(spaceFlightSpeedMps(near_, mult), most);
   const D3 want = (q.F * f + q.R * r + q.U * (double(in.key[VK_SPACE]) - double(in.key[VK_CONTROL]))) * sp;
-  q.V = q.V + (want - q.V) * (1 - std::exp(-dt * 3.5));
+  const double speedNow = std::sqrt(planet::dot(q.V, q.V)),
+               rate = spaceFlightResponseRate(speedNow, sp, mult);
+  q.V = q.V + (want - q.V) * (1 - std::exp(-dt * rate));
   if (const double v = std::sqrt(planet::dot(q.V, q.V)); v > most) q.V = q.V * (most / v);
   // The moon goes round at 15 km/s. Close to it, or among its pieces, you go along: else you would never catch up with a small one,
   // where you fly slowly
@@ -306,11 +313,25 @@ void Game::nextBody() {
     settle(o * -1.0, q0);
     return;
   }
-  if (planet::body) to = eye.y + W.datum < 450000 ? -1 : 0;
-  for (int b = 1; b < planet::ROCK && !planet::body; b++) {
-    if (!planet::has(b)) continue;
-    const planet::D3 o = wayTo(b);
-    if (std::sqrt(planet::dot(o, o)) - planet::RB[b] < 400000) to = b;
+  if (planet::isSolid(planet::body)) {  // away from a solid planet: on to the nearest body, if there is one close enough
+    double best = 400000;
+    for (int b = 0; b < planet::BODIES; b++) {
+      if (b == planet::body || b == planet::ROCK || !planet::has(b) || lost[b].on) continue;
+      const planet::D3 o = wayTo(b);
+      const double d = std::sqrt(planet::dot(o, o)) - planet::RB[b];
+      if (d < best) {
+        best = d;
+        to = b;
+      }
+    }
+    if (to < 0) return;
+  } else {
+    if (planet::body) to = eye.y + W.datum < 450000 ? -1 : 0;
+    for (int b = 1; b < planet::BODIES && !planet::body; b++) {
+      if (b == planet::ROCK || !planet::has(b)) continue;
+      const planet::D3 o = wayTo(b);
+      if (std::sqrt(planet::dot(o, o)) - planet::RB[b] < 400000) to = b;
+    }
   }
   if (to < 0 || lost[to].on) return;
   const planet::D3 o = wayTo(to);
@@ -385,7 +406,7 @@ void Game::travel(int b) {
   // the place to begin with: where the sun stands well, a wide view from a hillside
   const D3 sun = sunVectorFor(sunAngle, yearAngle());
   D3 best = home[1], look = home[0];
-  if (b >= 2) {
+  if (b >= 2 && b < planet::SOLID_FIRST) {
     double score = -1e9;
     planet::above = 0;
     for (int i = 0; i < 420; i++) {
@@ -417,6 +438,12 @@ void Game::travel(int b) {
       }
     }
   }
+  if (b >= planet::SOLID_FIRST) {  // a solid planet: land on its day side, at a place of its own
+    const double k = 0.40 * double(b - planet::SOLID_FIRST);
+    best = planet::unit(sun + home[2] * (0.32 + 0.10 * (b % 3)) + home[0] * (0.30 * std::sin(k)));
+    look = planet::unit(planet::cross(best, sun) + home[1] * 0.05);
+    if (planet::dot(look, look) < 1e-6) look = home[0];
+  }
   placeOn(best, look, 1.6);
   pitch = -0.02f;
 }
@@ -434,13 +461,21 @@ void Game::travelPage() {
                                                         "Dust, craters, a sixth of the weight",
                                                         "A frozen world: ice and snow, pines, floating land",
                                                         "A burning world: lava, ash, volcanoes, basalt",
-                                                        "One of the stones of the belt, or a piece of a world you blew up" };
+                                                        "One of the stones of the belt, or a piece of a world you blew up",
+                                                        "Scorched grey rock, craters, a small heavy pull",
+                                                        "Thick yellow clouds, hot ochre plains, heavy air",
+                                                        "Rust-red desert, craters, thin dusty air, polar ice",
+                                                        "Tan icy plains far from the sun, a small pull",
+                                                        "Dark grey rock and craters in the belt",
+                                                        "Pale ice and rock far out, a very small pull",
+                                                        "Bright white ice, a small fast-spinning dwarf planet",
+                                                        "Red-brown ice and rock at the edge of the belt" };
   char line[200];
   if (away()) {
     const int n = 2 + planet::has(2) + planet::has(3);
     snprintf(line, sizeof line, "You are at the star %s. %s worlds hang in its sky, with a belt of loose rocks. Fly there yourself (F, then up and out), or go at once:",
              star_.at.name, n == 2 ? "Two" : n == 3 ? "Three" : "Four");
-  } else snprintf(line, sizeof line, "Four worlds hang in the same sky, with a belt of loose rocks, and there are stars without end. Fly there yourself (F, then up and out), or go at once:");
+  } else snprintf(line, sizeof line, "Worlds hang in the same sky, with a belt of loose rocks, and there are stars without end. Fly there yourself (F, then up and out), or go at once:");
   ui.words(line);
   ui.cy += 8;
   // the small planet has a sky of its own; the homestead is somewhere on the large one
@@ -471,7 +506,8 @@ void Game::travelPage() {
                planet::pullOf(1) < 0.092 ? "twelfth" : planet::pullOf(1) < 0.115 ? "tenth" : planet::pullOf(1) < 0.142 ? "eighth" : "sixth");
     else snprintf(what, sizeof what, "%s", WHAT[b]);
     const bool now = b == planet::body && !(planet::wild && !b);
-    if (ui.placeKey(bodyName(b).c_str(), what, 2 + b, now) && (!now || b == planet::ROCK)) {
+    const int icon = b <= planet::ROCK ? 2 + b : 7 + (b - planet::SOLID_FIRST);
+    if (ui.placeKey(bodyName(b).c_str(), what, icon, now) && (!now || b == planet::ROCK)) {
       setMenu(false);
       travel(b);
       return;

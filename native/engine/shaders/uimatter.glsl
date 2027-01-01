@@ -61,7 +61,7 @@ vec4 mGlobe(int which, float heat, vec2 p, vec2 size, float dot_) {
   if (which == 6) d /= 0.84 + 0.30 * (mNoise(q * 1.7 + 4.0) - 0.5) + 0.07 * mNoise(q * 6.0 + 9.0);
   float cover = clamp((1.0 - d) * R / dot_ + 0.5, 0.0, 1.0);
   vec3 air = which == 0 ? vec3(0.62, 0.72, 0.42) : which == 1 || which == 2 ? vec3(0.35, 0.66, 0.92) : which == 4 ? vec3(0.62, 0.82, 0.95)
-             : which == 5 ? vec3(0.95, 0.40, 0.16) : vec3(0.0);
+             : which == 5 ? vec3(0.95, 0.40, 0.16) : which == 8 ? vec3(0.88, 0.76, 0.42) : which == 9 ? vec3(0.72, 0.45, 0.30) : vec3(0.0);
   if (cover <= 0.0) return vec4(air, air.x > 0.0 ? 0.42 * smoothstep(1.0 + 3.0 / R, 1.0, d) : 0.0);
   float z = sqrt(max(0.0, 1.0 - min(d, 1.0) * min(d, 1.0)));
   vec3 n = vec3(q, z);
@@ -96,6 +96,26 @@ vec4 mGlobe(int which, float heat, vec2 p, vec2 size, float dot_) {
     c = mix(vec3(0.300, 0.560, 0.720), vec3(0.900, 0.950, 0.980), smoothstep(0.40, 0.52, h));
     c = mix(c, vec3(0.130, 0.290, 0.250), step(0.60, h));
     c *= 0.92 + 0.12 * mHash(floor(s * 6.0));
+  } else if (which >= 7) {
+    // the solid planets of the home system: Mercury, Venus, Mars, Pluto, Ceres, Eris, Haumea, Makemake
+    int k = which - 7;
+    if (k == 0) c = mix(vec3(0.300, 0.285, 0.265), vec3(0.560, 0.530, 0.490), land);
+    else if (k == 1) c = mix(vec3(0.680, 0.570, 0.310), vec3(0.920, 0.840, 0.600), mCloud(s * vec2(1.6, 3.0) + 5.0));
+    else if (k == 2) {
+      c = mix(vec3(0.400, 0.190, 0.105), vec3(0.700, 0.370, 0.200), fine);
+      c = mix(c, vec3(0.860, 0.840, 0.810), smoothstep(0.78, 0.90, abs(q.y) + 0.10 * fine));
+    } else if (k == 3) c = mix(vec3(0.340, 0.280, 0.240), vec3(0.720, 0.620, 0.510), land);
+    else if (k == 4) c = mix(vec3(0.220, 0.210, 0.195), vec3(0.480, 0.450, 0.400), fine);
+    else if (k == 5 || k == 6) c = mix(vec3(0.600, 0.640, 0.680), vec3(0.900, 0.920, 0.950), land);
+    else c = mix(vec3(0.460, 0.290, 0.205), vec3(0.750, 0.520, 0.370), fine);
+    if (k != 1) {  // craters on the airless worlds
+      for (int j = 0; j < 2; j++) {
+        vec2 g = s * (j == 0 ? 1.7 : 3.9) + 7.0 * float(j), cell = floor(g);
+        vec2 o = g - cell - 0.5 - 0.35 * (vec2(mHash(cell + 3.0), mHash(cell + 71.0)) - 0.5);
+        float r = 0.16 + 0.17 * mHash(cell + 23.0), l = length(o) / r;
+        if (l < 1.25) c *= 1.0 + (l < 1.0 ? 0.45 * dot(o / r, vec2(0.56, 0.83)) * l : 0.10);
+      }
+    }
   } else {
     vec2 b = floor(s * 6.0) / 6.0;
     float h = mCloud(b * 1.35);

@@ -190,7 +190,9 @@ LiquefactionState LiquefactionModel::makeState(const LiquefactionInput& input) c
   LiquefactionState state;
   state.input = input;
   state.input.depthM = nonNegativeFinite(state.input.depthM);
+  const double thicknessCap = nonNegativeFinite(params_.maxLayerThicknessM);
   state.input.layerThicknessM = nonNegativeFinite(state.input.layerThicknessM);
+  if (thicknessCap > 0.0) state.input.layerThicknessM = std::min(state.input.layerThicknessM, thicknessCap);
   state.input.waterHeightM = nonNegativeFinite(state.input.waterHeightM);
   if (state.input.waterHeightM > state.input.layerThicknessM && state.input.layerThicknessM > 0.0)
     state.input.waterHeightM = state.input.layerThicknessM;

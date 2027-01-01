@@ -58,7 +58,7 @@ vec4 sandAt(vec2 p) {  // height, slope x, slope z, wetness
     float y = eHere.y;
     vec3 g = eHere.g;
     shelf(y, g);
-    return vec4(y + PL.sea, chartSlope(g), y < 0.0 ? 1.0 : 0.65 * smoothstep(0.45, 0.05, y));
+    return vec4(roadSurface(p, y + PL.sea), chartSlope(g), y < 0.0 ? 1.0 : 0.65 * smoothstep(0.45, 0.05, y));
   }
 }
 
@@ -129,27 +129,30 @@ vec3 sunlight() {
 
 // ---- the planet's air: a thin shell, worked out along each ray. The same sums make the sky, the haze over a far coast and the
 // blue rim seen from space, so one always runs into the other.
-const float AIRTOP = 12000.0;
 // Zaluskia is only 3 km in radius: from high up its air has to be a thin rim, or there would be no space round it
 #define THIN (WILD ? mix(1.0, 0.16, smoothstep(250.0, 3200.0, PL.alt)) : 1.0)
-#define HR (1600.0 * THIN)
-#define HM (240.0 * THIN)
-#define MIE (PL.falls.w == 3 ? 9.0e-5 : 3.0e-5)
-// Rime's air is thin and cold, Ember's is full of red dust, which swallows blue light
-#define RAY (PL.falls.w == 3 ? vec3(12.5e-5, 5.6e-5, 2.6e-5) : PL.falls.w == 2 ? vec3(2.4e-5, 6.0e-5, 13.0e-5) : AIRS[PL.seed.y & 255])
-#define AIREXT (PL.falls.w == 3 ? vec3(6.0e-5, 8.5e-5, 13.0e-5) : RAY)
+// Runtime air shell: 12 km / 1.6 km / 240 m on the 600 km world, growing to 100 km / 8 km / 1.2 km on Earth.
+float airTopM() { return PL.build[24]; }
+float airHR() { return PL.build[25] * THIN; }
+float airHM() { return PL.build[26] * THIN; }
+#define MIE (PL.falls.w == 3 ? 9.0e-5 : PL.solid.y == 1 ? 9.0e-5 : PL.solid.y == 2 ? 3.2e-5 : 3.0e-5)
+// Rime's air is thin and cold, Ember's is full of red dust, which swallows blue light. Venus has dense pale yellow haze;
+// Mars has thin dusty air that swallows blue and lets the ground look red.
+#define RAY (PL.falls.w == 3 ? vec3(12.5e-5, 5.6e-5, 2.6e-5) : PL.falls.w == 2 ? vec3(2.4e-5, 6.0e-5, 13.0e-5) : PL.solid.y == 1 ? vec3(15.0e-5, 14.0e-5, 9.0e-5) : PL.solid.y == 2 ? vec3(9.8e-5, 6.0e-5, 3.4e-5) : AIRS[PL.seed.y & 255])
+#define AIREXT (PL.falls.w == 3 ? vec3(6.0e-5, 8.5e-5, 13.0e-5) : PL.solid.y == 1 ? vec3(6.0e-5, 7.0e-5, 11.0e-5) : PL.solid.y == 2 ? vec3(6.5e-5, 7.5e-5, 9.5e-5) : RAY)
 
 // how much longer the way through the air is than straight up
 float airMass(float mu) { return 1.0 / (max(mu, 0.0) + 0.092 * exp(-8.0 * max(mu, 0.0))); }
 
 vec3 sunThrough(float h, float mu) {
-  vec2 r = exp(-max(h, 0.0) / vec2(HR, HM)) * vec2(HR, HM) * airMass(mu);
+  vec2 r = exp(-max(h, 0.0) / vec2(airHR(), airHM())) * vec2(airHR(), airHM()) * airMass(mu);
   return exp(-AIREXT * r.x - vec3(MIE * 1.1 * r.y)) * smoothstep(-0.10, 0.02, mu);
 }
 
 vec3 airAlongFrom(float alt, vec3 S, vec3 D, float dist, int n, out vec3 T) {
   // light the air adds on the way to dist; T: how much comes through
-  float Rp = PL.R, o = Rp + alt, b = D.y * o, t0 = 0.0, c = (alt - AIRTOP) * (2.0 * Rp + alt + AIRTOP), q = b * b - c;
+  float Rp = PL.R, o = Rp + alt, b = D.y * o, t0 = 0.0, top = airTopM(),
+        c = (alt - top) * (2.0 * Rp + alt + top), q = b * b - c;
   T = vec3(1.0);
   if (q <= 0.0) return vec3(0.0);
   q = sqrt(q);
@@ -168,7 +171,7 @@ vec3 airAlongFrom(float alt, vec3 S, vec3 D, float dist, int n, out vec3 T) {
           dt = fromTop ? L * 2.0 * (1.0 - x) / float(n) : L / float(n);
     vec3 P = vec3(0.0, o, 0.0) + D * t;
     float l = length(P), h = l - Rp, mu = dot(P, S) / l;
-    vec2 rho = exp(-max(h, 0.0) / vec2(HR, HM)) * dt;
+    vec2 rho = exp(-max(h, 0.0) / vec2(airHR(), airHM())) * dt;
     vec3 ext = AIREXT * rho.x + vec3(MIE * 1.1 * rho.y), Ts = sunThrough(h, mu), T1 = exp(-ext), mid = T * exp(-0.5 * ext);
     sum += mid * (Ts * (RAY * rho.x * pr + vec3(MIE * rho.y * pm)) +
                   raised(Ts, vec3(0.45)) * smoothstep(-0.12, 0.10, mu) * RAY * rho.x * 0.045);

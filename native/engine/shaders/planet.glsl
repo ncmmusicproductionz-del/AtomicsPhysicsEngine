@@ -69,8 +69,9 @@ layout(buffer_reference, scalar) buffer Planet {
   vec4 worlds[2];  // other bodies in the sky, besides g.moon: the way there, sine of half their width
   vec4 floors[48];  // survival: what somebody built on the ground, x, -, z, how far round it nothing grows; propN.z of them
   // runtime planet scale: radius, macro growth, detail growth, farm turn; then the seven planet octaves and three cloud octaves;
-  // then seasons: spin axis xyz, sin(theta - lag), sin(declination), hour angle, cloud cover, rain, two spare
-  float build[24];
+  // then seasons: spin axis xyz, sin(theta - lag), sin(declination), hour angle, cloud cover, rain;
+  // then atmosphere top, Rayleigh scale height, Mie scale height, and reversed-Z near distance
+  float build[28];
   // tectonic landforms of the survival planet (planet.h tectonicArcs): 16 boundary arcs, four vec4 each (start dir
   // and style; end dir and overriding side; height and width over R; scarp offset, centre and span), and how many are used
   vec4 arc[64];
@@ -84,4 +85,12 @@ layout(buffer_reference, scalar) buffer Planet {
   // z: which leaves (0 away from the planet), rain (hundredths, signed), then air and leaves once more, for the planet in the sky.
   // w: the moon. 3 bits colour, 5 how its great craters are turned, 10 its size (thousandths), 4 how many great craters
   ivec4 seed;
+  // Solar System sky bodies, written by the processor in double precision after subtracting the camera position.
+  // count.x bodies follow, four vec4 each: (direction xyz, sine of angular radius), (albedo rgb, appearance style),
+  // (direction to the Sun in chart axes xyz, relative irradiance 1/r_AU^2), (spin axis xyz in chart axes, spin phase).
+  ivec4 solarCount;
+  vec4 solar[512];
+  // solid planets of the home system: x appearance style (0 none, 1 Mercury .. 8 Makemake), y air kind (0 none, 1 Venus dense,
+  // 2 Mars thin), z and w spare
+  ivec4 solid;
 };

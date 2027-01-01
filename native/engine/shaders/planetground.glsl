@@ -299,7 +299,7 @@ float fallWater(vec2 uv) {
 // numbers
 // LUNA: a world without sea, rivers and life, the moon and the two outer worlds. AIRLESS: the moon alone
 #define LUNA (PL.falls.w >= 1)
-#define AIRLESS (PL.falls.w == 1)
+#define AIRLESS (PL.falls.w == 1 && PL.solid.y == 0)
 #define BLOCK (PL.falls.w >= 2)
 // a loose rock (planet.h, Loose): 2 an asteroid, 3 a piece of the planet, 4 a piece of the moon
 #define ROCKY (PL.ices.w >= 2)
@@ -320,6 +320,21 @@ vec3 moonTint() {
          : k == 4 ? vec3(0.42, 0.40, 0.42)   // coal
          : k == 5 ? vec3(0.52, 0.84, 0.72)   // copper salts
                   : vec3(0.86, 0.62, 0.66);  // rose
+}
+
+// the rock colour of the solid planets of the home system (solid.x: 1 Mercury, 2 Venus, 3 Mars, 4 Pluto, 5 Ceres,
+// 6 Eris, 7 Haumea, 8 Makemake)
+vec3 solidTint() {
+  int k = PL.solid.x;
+  return k == 1   ? vec3(1.12, 1.08, 1.02)   // Mercury: grey-brown rock
+         : k == 2 ? vec3(1.46, 1.33, 0.78)   // Venus: cream and ochre under the clouds
+         : k == 3 ? vec3(1.72, 0.82, 0.47)   // Mars: rust
+         : k == 4 ? vec3(1.32, 1.21, 1.10)   // Pluto: pale tan ice
+         : k == 5 ? vec3(1.02, 0.98, 0.92)   // Ceres: dark grey
+         : k == 6 ? vec3(1.55, 1.58, 1.62)   // Eris: pale grey ice
+         : k == 7 ? vec3(1.62, 1.66, 1.70)   // Haumea: bright ice
+         : k == 8 ? vec3(1.48, 0.98, 0.72)   // Makemake: red-brown ice
+                  : vec3(1.0);
 }
 
 vec3 lookTurned(vec3 v) {
@@ -589,8 +604,10 @@ Earth moonAt(bool ball, vec3 a, float foot) {
 // are bright
 vec3 moonColour(float tiny) {
   vec3 lava = mix(vec3(0.118, 0.122, 0.134), vec3(0.152, 0.136, 0.118), smoothstep(-0.35, 0.35, eO[0] + 0.5 * eO[6])),
-       high = mix(vec3(0.315, 0.302, 0.280), vec3(0.265, 0.250, 0.230), smoothstep(-0.2, 0.5, eO[6]));
-  return min(moonTint() * mix(mix(high, lava, eMaria) * (1.0 + 0.45 * min(eFresh, 1.0)), vec3(0.46, 0.455, 0.44), 0.80 * min(eRay, 1.0)),
+       high = mix(vec3(0.315, 0.302, 0.280), vec3(0.265, 0.250, 0.230), smoothstep(-0.2, 0.5, eO[6])),
+       tint = PL.solid.x > 0 ? solidTint() : moonTint();
+  float maria = PL.solid.x == 2 ? 0.40 * eMaria : eMaria;
+  return min(tint * mix(mix(high, lava, maria) * (1.0 + 0.45 * min(eFresh, 1.0)), vec3(0.46, 0.455, 0.44), 0.80 * min(eRay, 1.0)),
              vec3(0.90)) *
          (1.0 + 0.20 * tiny);
 }

@@ -2,6 +2,7 @@
 // six quality levels. Kept in saves\settings.txt as "key value" lines. menu.inc hands them to the shaders in Globals::opt.
 #pragma once
 #include "../platform/platform.h"
+#include "../sandbox/planet_parameters.h"
 
 struct Settings {
   enum Id {
@@ -187,8 +188,8 @@ struct Settings {
 
     { "sync_date", "Sync with system date", LOOK, CHECK, 0, 1, 0, false, {} },
     { "sync_date_mode", "System sync mode", LOOK, CHOICE, 0, 1, 0, false, {} },
-    // the sandbox world, from the next start (planet.h worldRadius)
-    { "planet_km", "Planet radius (km)", WORLDPAGE, SLIDER, 120, 700, 600, false, {} },
+    // the sandbox world, from the next start (planet.h worldRadius). Earth's mean radius is the default.
+    { "planet_km", "Planet radius (km)", WORLDPAGE, SLIDER, 120, 10000, 6371, false, {} },
     { "close_detail", "Close-up surface detail", LOOK, SLIDER, 0, 2, 1, false, {} },
     { "restless_planet", "Survival on the restless planet", WORLDPAGE, CHECK, 0, 1, 0, false, {} },
   };
